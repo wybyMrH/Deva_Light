@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.5 - 2026-07-03
 
 - 修复 Cursor 完成后仍保持绿灯、刷新又被旧 transcript 复活的问题：Cursor `stop` 仅保护等待确认中的黄灯，已工作的会话会回到空闲红灯；手动刷新只恢复 5 分钟内的新 transcript。
 - 修复 Cursor 新版确认流程漏检：补齐 `preCompact` hook 安装，并兼容 `afterToolUse`、`beforeMcpExecution` / `afterMcpExecution` 等事件名变体。
