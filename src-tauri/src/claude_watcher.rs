@@ -3,18 +3,21 @@ use crate::logging::log_info;
 use crate::monitoring::is_monitoring_paused;
 use crate::types::{Status, Tool};
 #[cfg(target_os = "windows")]
-use crate::wsl_paths::windows_wsl_claude_sessions_dirs;
+use crate::wsl_paths::{windows_wsl_claude_projects_dirs, windows_wsl_claude_sessions_dirs};
 use serde::Deserialize;
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
+const TRANSCRIPT_RECENT_AFTER: Duration = Duration::from_secs(10 * 60);
+const TRANSCRIPT_TAIL_LINES: usize = 200;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct ClaudeSessionFile {
     pid: i32,
     #[serde(rename = "sessionId")]
@@ -27,6 +30,35 @@ struct TrackedSession {
     session_id: String,
     pid: i32,
     file_name: String,
+    process_domain: ProcessDomain,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ProcessDomain {
+    Local,
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    Wsl(Option<String>),
+}
+
+#[derive(Debug, Clone)]
+struct ClaudeSessionDir {
+    path: PathBuf,
+    process_domain: ProcessDomain,
+}
+
+#[derive(Debug, Clone)]
+struct ScannedClaudeSession {
+    file_name: String,
+    session: ClaudeSessionFile,
+    process_domain: ProcessDomain,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ClaudeTranscriptEntry {
+    session_id: String,
+    cwd: PathBuf,
+    status: Status,
+    last_activity_at: SystemTime,
 }
 
 pub fn start_claude_watcher(aggregator: Arc<StateAggregator>) {
@@ -46,7 +78,7 @@ fn run_claude_watcher(aggregator: Arc<StateAggregator>) {
             "scanning Claude sessions at {}",
             claude_sessions_dirs()
                 .into_iter()
-                .map(|path| path.display().to_string())
+                .map(|dir| dir.path.display().to_string())
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
@@ -62,12 +94,14 @@ fn run_claude_watcher(aggregator: Arc<StateAggregator>) {
             let mut seen_file_names: HashMap<String, bool> = HashMap::new();
             let mut current_session_files: HashMap<String, String> = HashMap::new();
 
-            for (file_name, session) in &entries {
+            for entry in &entries {
+                let file_name = &entry.file_name;
+                let session = &entry.session;
                 seen_file_names.insert(file_name.clone(), true);
                 current_session_files.insert(session.session_id.clone(), file_name.clone());
 
                 if let Some(current_status) = aggregator.session_status(&session.session_id) {
-                    if current_status == Status::Working && !is_process_alive(session.pid) {
+                    if current_status == Status::Working && !is_session_process_alive(entry) {
                         log_info(
                             "claude_watcher",
                             format!(
@@ -81,6 +115,7 @@ fn run_claude_watcher(aggregator: Arc<StateAggregator>) {
                     if let Some(existing) = tracked.get_mut(&session.session_id) {
                         existing.pid = session.pid;
                         existing.file_name = file_name.clone();
+                        existing.process_domain = entry.process_domain.clone();
                     }
                     continue;
                 }
@@ -89,9 +124,10 @@ fn run_claude_watcher(aggregator: Arc<StateAggregator>) {
                     if let Some(existing) = tracked.get_mut(&session.session_id) {
                         existing.pid = session.pid;
                         existing.file_name = file_name.clone();
+                        existing.process_domain = entry.process_domain.clone();
                     }
                     if aggregator.session_status(&session.session_id).is_none()
-                        && is_process_alive(session.pid)
+                        && is_session_process_alive(entry)
                     {
                         log_info(
                             "claude_watcher",
@@ -112,7 +148,7 @@ fn run_claude_watcher(aggregator: Arc<StateAggregator>) {
                 }
 
                 // New session not tracked by hooks or us
-                if is_process_alive(session.pid) {
+                if is_session_process_alive(entry) {
                     log_info(
                         "claude_watcher",
                         format!(
@@ -133,6 +169,7 @@ fn run_claude_watcher(aggregator: Arc<StateAggregator>) {
                             session_id: session.session_id.clone(),
                             pid: session.pid,
                             file_name: file_name.clone(),
+                            process_domain: entry.process_domain.clone(),
                         },
                     );
                 }
@@ -163,7 +200,7 @@ fn run_claude_watcher(aggregator: Arc<StateAggregator>) {
                         return true;
                     }
                     // Process no longer alive
-                    !is_process_alive(session.pid)
+                    !is_process_alive_with_domain(session.pid, &session.process_domain)
                 })
                 .map(|(id, _)| id.clone())
                 .collect();
@@ -187,6 +224,8 @@ fn run_claude_watcher(aggregator: Arc<StateAggregator>) {
             }
         }
 
+        apply_recent_transcripts(&aggregator);
+
         thread::sleep(POLL_INTERVAL);
     }
 }
@@ -198,15 +237,48 @@ fn claude_sessions_dir() -> PathBuf {
         .join("sessions")
 }
 
-fn claude_sessions_dirs() -> Vec<PathBuf> {
+fn claude_projects_dir() -> PathBuf {
+    home_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".claude")
+        .join("projects")
+}
+
+fn claude_sessions_dirs() -> Vec<ClaudeSessionDir> {
     #[cfg(not(target_os = "windows"))]
-    let dirs = vec![claude_sessions_dir()];
+    let dirs = vec![ClaudeSessionDir {
+        path: claude_sessions_dir(),
+        process_domain: ProcessDomain::Local,
+    }];
 
     #[cfg(target_os = "windows")]
-    let mut dirs = vec![claude_sessions_dir()];
+    let mut dirs = vec![ClaudeSessionDir {
+        path: claude_sessions_dir(),
+        process_domain: ProcessDomain::Local,
+    }];
 
     #[cfg(target_os = "windows")]
     for path in windows_wsl_claude_sessions_dirs() {
+        if !dirs.iter().any(|existing| existing.path == path) {
+            dirs.push(ClaudeSessionDir {
+                process_domain: ProcessDomain::Wsl(wsl_distro_from_windows_path(&path)),
+                path,
+            });
+        }
+    }
+
+    dirs
+}
+
+fn claude_projects_dirs() -> Vec<PathBuf> {
+    #[cfg(not(target_os = "windows"))]
+    let dirs = vec![claude_projects_dir()];
+
+    #[cfg(target_os = "windows")]
+    let mut dirs = vec![claude_projects_dir()];
+
+    #[cfg(target_os = "windows")]
+    for path in windows_wsl_claude_projects_dirs() {
         if !dirs.iter().any(|existing| existing == &path) {
             dirs.push(path);
         }
@@ -223,25 +295,41 @@ fn home_dir() -> Option<PathBuf> {
 
 pub(crate) fn live_claude_session_ids() -> HashSet<String> {
     let Ok(entries) = scan_session_files(&claude_sessions_dirs()) else {
-        return HashSet::new();
+        return recent_claude_transcript_session_ids();
     };
 
-    entries
+    let mut ids: HashSet<String> = entries
         .into_iter()
-        .map(|(_file_name, session)| session.session_id)
-        .collect()
+        .filter(|entry| is_session_process_alive(entry))
+        .map(|entry| entry.session.session_id)
+        .collect();
+    ids.extend(recent_claude_transcript_session_ids());
+    ids
 }
 
 /// Claude sessions seen on disk with their working directory, for proactive
 /// discovery when the watcher poll or hooks haven't registered a new session.
 pub(crate) fn discover_claude_sessions() -> Vec<(String, PathBuf)> {
     let Ok(entries) = scan_session_files(&claude_sessions_dirs()) else {
-        return Vec::new();
+        return discover_claude_transcripts();
     };
-    entries
+
+    let mut discovered: Vec<(String, PathBuf)> = entries
         .into_iter()
-        .map(|(_file_name, session)| (session.session_id, PathBuf::from(&session.cwd)))
-        .collect()
+        .filter(|entry| is_session_process_alive(entry))
+        .map(|entry| (entry.session.session_id, PathBuf::from(&entry.session.cwd)))
+        .collect();
+
+    let mut seen: HashSet<String> = discovered
+        .iter()
+        .map(|(session_id, _cwd)| session_id.clone())
+        .collect();
+    for (session_id, cwd) in discover_claude_transcripts() {
+        if seen.insert(session_id.clone()) {
+            discovered.push((session_id, cwd));
+        }
+    }
+    discovered
 }
 
 pub(crate) fn claude_session_process_alive(session_id: &str) -> Option<bool> {
@@ -251,21 +339,21 @@ pub(crate) fn claude_session_process_alive(session_id: &str) -> Option<bool> {
 
     entries
         .into_iter()
-        .find(|(_file_name, session)| session.session_id == session_id)
-        .map(|(_file_name, session)| is_process_alive(session.pid))
+        .find(|entry| entry.session.session_id == session_id)
+        .map(|entry| is_session_process_alive(&entry))
 }
 
 fn scan_session_files(
-    dirs: &[PathBuf],
-) -> Result<Vec<(String, ClaudeSessionFile)>, std::io::Error> {
+    dirs: &[ClaudeSessionDir],
+) -> Result<Vec<ScannedClaudeSession>, std::io::Error> {
     let mut results = Vec::new();
 
     for dir in dirs {
-        if !dir.exists() {
+        if !dir.path.exists() {
             continue;
         }
 
-        for entry in fs::read_dir(dir)? {
+        for entry in fs::read_dir(&dir.path)? {
             let entry = entry?;
             let path = entry.path();
 
@@ -289,11 +377,312 @@ fn scan_session_files(
                 Err(_) => continue,
             };
 
-            results.push((file_name, session));
+            results.push(ScannedClaudeSession {
+                file_name,
+                session,
+                process_domain: dir.process_domain.clone(),
+            });
         }
     }
 
     Ok(results)
+}
+
+fn apply_recent_transcripts(aggregator: &StateAggregator) {
+    let mut entries = scan_claude_transcripts(&claude_projects_dirs(), TRANSCRIPT_RECENT_AFTER);
+    entries.sort_by_key(|entry| entry.last_activity_at);
+
+    for entry in entries {
+        match aggregator.session_status(&entry.session_id) {
+            Some(Status::Error) => continue,
+            Some(current) => {
+                if current != entry.status {
+                    log_info(
+                        "claude_watcher",
+                        format!(
+                            "Claude transcript {} inferred {:?}",
+                            entry.session_id, entry.status
+                        ),
+                    );
+                    aggregator.update_session_status(&entry.session_id, entry.status);
+                }
+            }
+            None => {
+                if entry.status == Status::Done {
+                    continue;
+                }
+
+                log_info(
+                    "claude_watcher",
+                    format!(
+                        "restored recent Claude transcript {} at {} as {:?}",
+                        entry.session_id,
+                        entry.cwd.display(),
+                        entry.status
+                    ),
+                );
+                aggregator.add_session(
+                    entry.session_id.clone(),
+                    Tool::ClaudeCode,
+                    &entry.cwd,
+                    entry.status,
+                );
+            }
+        }
+    }
+}
+
+fn recent_claude_transcript_session_ids() -> HashSet<String> {
+    scan_claude_transcripts(&claude_projects_dirs(), TRANSCRIPT_RECENT_AFTER)
+        .into_iter()
+        .filter(|entry| entry.status != Status::Done)
+        .map(|entry| entry.session_id)
+        .collect()
+}
+
+fn discover_claude_transcripts() -> Vec<(String, PathBuf)> {
+    scan_claude_transcripts(&claude_projects_dirs(), TRANSCRIPT_RECENT_AFTER)
+        .into_iter()
+        .filter(|entry| entry.status != Status::Done)
+        .map(|entry| (entry.session_id, entry.cwd))
+        .collect()
+}
+
+fn scan_claude_transcripts(dirs: &[PathBuf], recent_after: Duration) -> Vec<ClaudeTranscriptEntry> {
+    let mut results = Vec::new();
+
+    for projects_dir in dirs {
+        if !projects_dir.exists() {
+            continue;
+        }
+
+        let Ok(project_entries) = fs::read_dir(projects_dir) else {
+            continue;
+        };
+
+        for project_entry in project_entries.flatten() {
+            let project_path = project_entry.path();
+            if !project_path.is_dir() {
+                continue;
+            }
+
+            let Ok(session_entries) = fs::read_dir(&project_path) else {
+                continue;
+            };
+
+            for session_entry in session_entries.flatten() {
+                let path = session_entry.path();
+                if path.extension().is_none_or(|ext| ext != "jsonl") {
+                    continue;
+                }
+
+                let Ok(metadata) = session_entry.metadata() else {
+                    continue;
+                };
+                let Ok(modified) = metadata.modified() else {
+                    continue;
+                };
+                if !is_recent_time(modified, recent_after) {
+                    continue;
+                }
+
+                if let Some(entry) = parse_claude_transcript(&path, modified) {
+                    results.push(entry);
+                }
+            }
+        }
+    }
+
+    results
+}
+
+fn parse_claude_transcript(
+    path: &Path,
+    last_activity_at: SystemTime,
+) -> Option<ClaudeTranscriptEntry> {
+    let content = fs::read_to_string(path).ok()?;
+    parse_claude_transcript_content(
+        &content,
+        path.file_stem().and_then(|name| name.to_str()),
+        last_activity_at,
+    )
+}
+
+fn parse_claude_transcript_content(
+    content: &str,
+    fallback_session_id: Option<&str>,
+    last_activity_at: SystemTime,
+) -> Option<ClaudeTranscriptEntry> {
+    let mut session_id = fallback_session_id
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string);
+    let mut cwd = None;
+    let mut status = None;
+
+    for line in content
+        .lines()
+        .rev()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .take(TRANSCRIPT_TAIL_LINES)
+    {
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+
+        if session_id.is_none() {
+            session_id = extract_json_string(&value, &["sessionId", "session_id"]);
+        }
+        if cwd.is_none() {
+            cwd = extract_json_string(&value, &["cwd"]).map(PathBuf::from);
+        }
+        if status.is_none() {
+            status = status_from_transcript_value(&value);
+        }
+
+        if session_id.is_some() && cwd.is_some() && status.is_some() {
+            break;
+        }
+    }
+
+    Some(ClaudeTranscriptEntry {
+        session_id: session_id?,
+        cwd: cwd?,
+        status: status.unwrap_or(Status::Working),
+        last_activity_at,
+    })
+}
+
+fn status_from_transcript_value(value: &Value) -> Option<Status> {
+    match extract_json_string(value, &["type"]).as_deref() {
+        Some("queue-operation") => Some(Status::Working),
+        Some("system")
+            if extract_json_string(value, &["subtype"]).as_deref() == Some("stop_hook_summary") =>
+        {
+            Some(Status::Done)
+        }
+        Some("assistant") => assistant_transcript_status(value),
+        Some("user") => user_transcript_status(value),
+        Some("last-prompt") => Some(Status::Done),
+        _ => {
+            let message = value.get("message")?;
+            match extract_json_string(message, &["role"]).as_deref() {
+                Some("assistant") => assistant_transcript_status(value),
+                Some("user") => user_transcript_status(value),
+                _ => None,
+            }
+        }
+    }
+}
+
+fn assistant_transcript_status(value: &Value) -> Option<Status> {
+    let message = value.get("message").unwrap_or(value);
+
+    if message_content_has_type(message, "tool_use") {
+        return Some(Status::Waiting);
+    }
+
+    match extract_json_string(message, &["stop_reason"]).as_deref() {
+        Some("tool_use") => Some(Status::Waiting),
+        Some("end_turn") | Some("stop_sequence") => Some(Status::Done),
+        Some(_) => Some(Status::Working),
+        None => None,
+    }
+}
+
+fn user_transcript_status(value: &Value) -> Option<Status> {
+    let message = value.get("message").unwrap_or(value);
+
+    if message_content_has_type(message, "tool_result")
+        || value.get("toolUseResult").is_some()
+        || value.get("toolDenialKind").is_some()
+    {
+        return Some(Status::Working);
+    }
+
+    if message_content_has_type(message, "text") {
+        return Some(Status::Working);
+    }
+
+    None
+}
+
+fn message_content_has_type(message: &Value, item_type: &str) -> bool {
+    message
+        .get("content")
+        .and_then(Value::as_array)
+        .is_some_and(|items| {
+            items
+                .iter()
+                .any(|item| extract_json_string(item, &["type"]).as_deref() == Some(item_type))
+        })
+}
+
+fn extract_json_string(value: &Value, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|key| {
+        value
+            .get(*key)
+            .and_then(Value::as_str)
+            .map(ToString::to_string)
+    })
+}
+
+fn is_recent_time(time: SystemTime, window: Duration) -> bool {
+    time.elapsed()
+        .map(|elapsed| elapsed < window)
+        .unwrap_or(false)
+}
+
+fn is_session_process_alive(entry: &ScannedClaudeSession) -> bool {
+    is_process_alive_with_domain(entry.session.pid, &entry.process_domain)
+}
+
+fn is_process_alive_with_domain(pid: i32, process_domain: &ProcessDomain) -> bool {
+    match process_domain {
+        ProcessDomain::Local => is_process_alive(pid),
+        ProcessDomain::Wsl(distro) => {
+            is_wsl_process_alive(pid, distro.as_deref()).unwrap_or_else(|| is_process_alive(pid))
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn is_wsl_process_alive(pid: i32, distro: Option<&str>) -> Option<bool> {
+    if pid <= 0 {
+        return Some(false);
+    }
+
+    let mut command = std::process::Command::new("wsl.exe");
+    if let Some(distro) = distro.filter(|value| !value.is_empty()) {
+        command.args(["-d", distro]);
+    }
+    let output = command
+        .args(["-e", "sh", "-lc", &format!("kill -0 {pid} 2>/dev/null")])
+        .status()
+        .ok()?;
+
+    Some(output.success())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_wsl_process_alive(pid: i32, _distro: Option<&str>) -> Option<bool> {
+    Some(is_process_alive(pid))
+}
+
+#[allow(dead_code)]
+fn wsl_distro_from_windows_path(path: &Path) -> Option<String> {
+    let normalized = path.to_string_lossy().replace('\\', "/");
+    for prefix in ["//wsl.localhost/", "//wsl$/"] {
+        if let Some(rest) = normalized.strip_prefix(prefix) {
+            return rest
+                .split('/')
+                .next()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(ToString::to_string);
+        }
+    }
+    None
 }
 
 fn is_process_alive(pid: i32) -> bool {
@@ -328,5 +717,66 @@ fn is_process_alive(pid: i32) -> bool {
 
         unsafe { CloseHandle(handle) };
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::UNIX_EPOCH;
+
+    #[test]
+    fn transcript_tool_use_infers_waiting() {
+        let value = serde_json::json!({
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": [{
+                    "type": "tool_use",
+                    "name": "Bash",
+                    "input": {"command": "npm test"}
+                }],
+                "stop_reason": "tool_use"
+            }
+        });
+
+        assert_eq!(status_from_transcript_value(&value), Some(Status::Waiting));
+    }
+
+    #[test]
+    fn transcript_stop_hook_summary_infers_done() {
+        let value = serde_json::json!({
+            "type": "system",
+            "subtype": "stop_hook_summary",
+            "sessionId": "s1",
+            "cwd": "/tmp/demo"
+        });
+
+        assert_eq!(status_from_transcript_value(&value), Some(Status::Done));
+    }
+
+    #[test]
+    fn parses_latest_transcript_status_from_tail() {
+        let content = r#"
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"fix it"}]},"sessionId":"s1","cwd":"/tmp/demo"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"npm test"}}],"stop_reason":"tool_use"},"sessionId":"s1","cwd":"/tmp/demo"}
+"#;
+
+        let entry = parse_claude_transcript_content(content, None, UNIX_EPOCH).unwrap();
+
+        assert_eq!(entry.session_id, "s1");
+        assert_eq!(entry.cwd, PathBuf::from("/tmp/demo"));
+        assert_eq!(entry.status, Status::Waiting);
+    }
+
+    #[test]
+    fn parses_wsl_distro_from_windows_unc_path() {
+        assert_eq!(
+            wsl_distro_from_windows_path(Path::new(
+                r"\\wsl.localhost\Ubuntu\home\me\.claude\sessions"
+            ))
+            .as_deref(),
+            Some("Ubuntu")
+        );
     }
 }

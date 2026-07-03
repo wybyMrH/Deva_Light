@@ -100,12 +100,12 @@ fn cursor_event_resolves_cursor_tool() {
 }
 
 #[test]
-fn cursor_stop_between_turns_maps_to_idle() {
+fn cursor_stop_between_turns_maps_to_done() {
     let event =
         parse_hook_event(r#"{"event_type":"stop","session_id":"conv-1","source":"cursor"}"#)
             .unwrap();
 
-    assert_eq!(event.resolve_status(), Some(Status::Idle));
+    assert_eq!(event.resolve_status(), Some(Status::Done));
 }
 
 #[test]

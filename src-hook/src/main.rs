@@ -93,10 +93,11 @@ fn resolve_event_target() -> Option<EventTarget> {
         let value = value.to_string_lossy().trim().to_string();
         (!value.is_empty()).then_some(value)
     }) {
+        let runtime = load_runtime_config();
         return Some(EventTarget {
             url: normalize_event_url(&url),
             source: "AI_LIGHT_URL",
-            auth_token: resolve_auth_token(None),
+            auth_token: resolve_auth_token(runtime.as_ref()),
         });
     }
 

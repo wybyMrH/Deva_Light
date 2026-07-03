@@ -1,6 +1,7 @@
 use deva_light::hook_installer::{
     hook_binary_is_current, merge_cursor_hooks, merge_hooks, merge_wsl_hooks,
     remove_ai_light_hooks, windows_path_to_wsl_path, wsl_ai_light_url_prefix,
+    wsl_ai_light_url_prefix_with_runtime,
 };
 use serde_json::json;
 use std::path::Path;
@@ -126,6 +127,7 @@ fn merge_wsl_hooks_embeds_ai_light_url_and_wsl_command() {
         "/mnt/c/Users/Admin/.deva_light/bin/deva-light-hook.exe",
         55_548,
         Some("secret-token"),
+        Some("/mnt/c/Users/Admin/.deva_light/runtime.json"),
     )
     .unwrap();
     let hook = &merged["hooks"]["Notification"][0]["hooks"][0];
@@ -134,7 +136,11 @@ fn merge_wsl_hooks_embeds_ai_light_url_and_wsl_command() {
         hook["command"],
         format!(
             "{} '/mnt/c/Users/Admin/.deva_light/bin/deva-light-hook.exe' notification",
-            wsl_ai_light_url_prefix(55_548, Some("secret-token"))
+            wsl_ai_light_url_prefix_with_runtime(
+                55_548,
+                Some("secret-token"),
+                Some("/mnt/c/Users/Admin/.deva_light/runtime.json")
+            )
         )
     );
 }
@@ -145,6 +151,19 @@ fn wsl_ai_light_url_prefix_resolves_windows_host_at_runtime() {
     assert!(prefix.contains("nameserver"));
     assert!(prefix.contains("17321/events"));
     assert!(prefix.contains("127.0.0.1"));
+}
+
+#[test]
+fn wsl_ai_light_url_prefix_can_read_runtime_port_at_execution_time() {
+    let prefix = wsl_ai_light_url_prefix_with_runtime(
+        17_321,
+        None,
+        Some("/mnt/c/Users/Admin/.deva_light/runtime.json"),
+    );
+
+    assert!(prefix.contains("AI_LIGHT_PORT=$("));
+    assert!(prefix.contains("runtime.json"));
+    assert!(prefix.contains("${AI_LIGHT_PORT:-17321}/events"));
 }
 
 #[test]

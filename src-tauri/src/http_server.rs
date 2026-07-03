@@ -57,12 +57,6 @@ impl HookEvent {
             return Some(Status::Error);
         }
 
-        // Cursor fires `stop` after each agent turn while the chat stays open.
-        // Treat it as idle between turns; only `session-end` ends the session.
-        if self.resolve_provider() == ProviderId::Cursor && self.event_type == "stop" {
-            return Some(Status::Idle);
-        }
-
         // Cursor shows approval UI (e.g. "Run in background") after preToolUse;
         // beforeShellExecution only fires after the user accepts, so mark Waiting
         // as soon as any tool is proposed — same behavior as v0.1.24.
@@ -873,14 +867,14 @@ mod tests {
     fn cursor_stop_does_not_clear_waiting() {
         assert!(!should_apply_status_transition(
             Some(Status::Waiting),
-            Status::Idle,
+            Status::Done,
             "stop",
             Some("cursor"),
         ));
     }
 
     #[test]
-    fn cursor_stop_marks_working_idle() {
+    fn cursor_stop_marks_working_done() {
         let event = HookEvent {
             event_type: "stop".to_string(),
             session_id: "conv-1".to_string(),
@@ -890,10 +884,10 @@ mod tests {
             source: Some("cursor".to_string()),
         };
 
-        assert_eq!(event.resolve_status(), Some(Status::Idle));
+        assert_eq!(event.resolve_status(), Some(Status::Done));
         assert!(should_apply_status_transition(
             Some(Status::Working),
-            Status::Idle,
+            Status::Done,
             "stop",
             Some("cursor"),
         ));

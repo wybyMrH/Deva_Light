@@ -1,7 +1,7 @@
 #[cfg(target_os = "windows")]
 use crate::codex_paths::{parse_wsl_distro_list, path_from_console_output, run_wsl_command};
 #[cfg(target_os = "windows")]
-use crate::config::{load_app_config, load_runtime_config};
+use crate::config::{get_runtime_path, load_app_config, load_runtime_config};
 use crate::logging::{log_info, log_warn};
 use serde_json::{json, Value};
 use std::fs;
@@ -468,6 +468,7 @@ fn install_wsl_hooks() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     };
+    let wsl_runtime_path = windows_path_to_wsl_path(&get_runtime_path());
 
     let mut installed = 0usize;
 
@@ -491,7 +492,13 @@ fn install_wsl_hooks() -> Result<(), Box<dyn std::error::Error>> {
             let _ = fs::copy(&settings_path, backup_path);
         }
 
-        let merged = merge_wsl_hooks(existing, &wsl_hook_path, runtime.http_port, http_token)?;
+        let merged = merge_wsl_hooks(
+            existing,
+            &wsl_hook_path,
+            runtime.http_port,
+            http_token,
+            wsl_runtime_path.as_deref(),
+        )?;
         fs::write(&settings_path, serde_json::to_string_pretty(&merged)?)?;
         installed += 1;
         log_info(
@@ -698,8 +705,31 @@ pub fn hook_binary_is_current(source: &Path, destination: &Path) -> Result<bool,
 }
 
 pub fn wsl_ai_light_url_prefix(port: u16, token: Option<&str>) -> String {
+    wsl_ai_light_url_prefix_with_runtime(port, token, None)
+}
+
+pub fn wsl_ai_light_url_prefix_with_runtime(
+    fallback_port: u16,
+    token: Option<&str>,
+    runtime_path: Option<&str>,
+) -> String {
+    let port_setup = runtime_path
+        .filter(|value| !value.is_empty())
+        .map(|path| {
+            format!(
+                "AI_LIGHT_PORT=$(sed -n 's/.*\"http_port\"[[:space:]]*:[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p' {} 2>/dev/null | head -n 1); ",
+                sh_single_quote(path)
+            )
+        })
+        .unwrap_or_default();
+
+    let port_expr = runtime_path
+        .filter(|value| !value.is_empty())
+        .map(|_| format!("${{AI_LIGHT_PORT:-{fallback_port}}}"))
+        .unwrap_or_else(|| fallback_port.to_string());
+
     let mut parts = vec![format!(
-        "AI_LIGHT_URL=http://$(grep -m1 '^nameserver ' /etc/resolv.conf 2>/dev/null | awk '{{print $2}}' || echo 127.0.0.1):{port}/events"
+        "{port_setup}AI_LIGHT_URL=http://$(grep -m1 '^nameserver ' /etc/resolv.conf 2>/dev/null | awk '{{print $2}}' || echo 127.0.0.1):{port_expr}/events"
     )];
 
     if let Some(token) = token.filter(|value| !value.is_empty()) {
@@ -714,6 +744,7 @@ pub fn merge_wsl_hooks(
     hook_path: &str,
     http_port: u16,
     http_token: Option<&str>,
+    runtime_path: Option<&str>,
 ) -> Result<Value, String> {
     if !existing.is_object() {
         return Err("settings root must be a JSON object".to_string());
@@ -731,7 +762,7 @@ pub fn merge_wsl_hooks(
 
     let command_prefix = format!(
         "{} {}",
-        wsl_ai_light_url_prefix(http_port, http_token),
+        wsl_ai_light_url_prefix_with_runtime(http_port, http_token, runtime_path),
         sh_single_quote(hook_path)
     );
 

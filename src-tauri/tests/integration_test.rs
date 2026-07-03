@@ -202,6 +202,66 @@ fn hook_permission_request_exposes_pending_action_summary() {
 }
 
 #[test]
+fn cursor_waiting_survives_stop_and_working_stop_finishes() {
+    let config_dir = std::env::temp_dir().join(unique_name("deva-light-cursor-config"));
+    std::fs::create_dir_all(&config_dir).unwrap();
+    std::env::set_var("DEVA_LIGHT_CONFIG_DIR", &config_dir);
+
+    let project_dir = std::env::temp_dir().join(unique_name("deva-light-cursor-project"));
+    std::fs::create_dir_all(&project_dir).unwrap();
+
+    let aggregator = Arc::new(StateAggregator::new());
+    let port = start_http_server(Arc::clone(&aggregator), &AppConfig::default()).unwrap();
+
+    post_event(
+        port,
+        &format!(
+            r#"{{"event_type":"pre-tool-use","session_id":"cursor-1","source":"cursor","cwd":"{}","tool_call":"Shell"}}"#,
+            json_path(&project_dir)
+        ),
+    );
+
+    eventually(|| {
+        let lights = aggregator.get_lights();
+        lights.len() == 1 && lights[0].status == Status::Waiting
+    });
+
+    post_event(
+        port,
+        r#"{"event_type":"stop","session_id":"cursor-1","source":"cursor"}"#,
+    );
+
+    eventually(|| {
+        let lights = aggregator.get_lights();
+        lights.len() == 1 && lights[0].status == Status::Waiting
+    });
+
+    post_event(
+        port,
+        r#"{"event_type":"after-shell-execution","session_id":"cursor-1","source":"cursor","tool_call":"Shell"}"#,
+    );
+
+    eventually(|| {
+        let lights = aggregator.get_lights();
+        lights.len() == 1 && lights[0].status == Status::Working
+    });
+
+    post_event(
+        port,
+        r#"{"event_type":"stop","session_id":"cursor-1","source":"cursor"}"#,
+    );
+
+    eventually(|| {
+        let lights = aggregator.get_lights();
+        lights.len() == 1 && lights[0].status == Status::Done
+    });
+
+    let _ = std::fs::remove_dir_all(project_dir);
+    let _ = std::fs::remove_dir_all(config_dir);
+    std::env::remove_var("DEVA_LIGHT_CONFIG_DIR");
+}
+
+#[test]
 fn hook_http_server_respects_fixed_port_config() {
     let config_dir = std::env::temp_dir().join(unique_name("deva-light-fixed-port-config"));
     std::fs::create_dir_all(&config_dir).unwrap();

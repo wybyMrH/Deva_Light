@@ -14,6 +14,9 @@ const WSL_PATH_CACHE_TTL: Duration = Duration::from_secs(60);
 static CLAUDE_SESSIONS_CACHE: LazyLock<Mutex<Option<(Instant, Vec<PathBuf>)>>> =
     LazyLock::new(|| Mutex::new(None));
 #[cfg(target_os = "windows")]
+static CLAUDE_PROJECTS_CACHE: LazyLock<Mutex<Option<(Instant, Vec<PathBuf>)>>> =
+    LazyLock::new(|| Mutex::new(None));
+#[cfg(target_os = "windows")]
 static CURSOR_PROJECTS_CACHE: LazyLock<Mutex<Option<(Instant, Vec<PathBuf>)>>> =
     LazyLock::new(|| Mutex::new(None));
 
@@ -69,6 +72,19 @@ pub fn windows_wsl_claude_sessions_dirs() -> Vec<PathBuf> {
 
 #[cfg(not(target_os = "windows"))]
 pub fn windows_wsl_claude_sessions_dirs() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+#[cfg(target_os = "windows")]
+pub fn windows_wsl_claude_projects_dirs() -> Vec<PathBuf> {
+    cached_paths(
+        &CLAUDE_PROJECTS_CACHE,
+        r#"wslpath -w "$HOME/.claude/projects""#,
+    )
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn windows_wsl_claude_projects_dirs() -> Vec<PathBuf> {
     Vec::new()
 }
 
