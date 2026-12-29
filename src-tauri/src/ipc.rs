@@ -1056,7 +1056,7 @@ pub fn position_agents(
     let scale = main.scale_factor().map_err(|e| e.to_string())?;
     let px = |v: f64| (v * scale).round() as i32;
     let w = px(width.clamp(184., 224.)).min(area.size.width as i32);
-    let h = px(height.clamp(66., 260.)).min(area.size.height as i32);
+    let h = px(height.clamp(62., 260.)).min(area.size.height as i32);
     let left = (pos.x + px(x) - w / 2).clamp(
         area.position.x,
         area.position.x + area.size.width as i32 - w,

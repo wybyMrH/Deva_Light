@@ -42,10 +42,12 @@ function update(groups) {
       if (dy) el.animate([{transform:"translateY("+dy+"px)",opacity:previous?1:0},{transform:"none",opacity:1}],{duration:160,easing:"ease-out"});
     }
   }
-  const headings=groups.length>1?groups.length:0;
-  const count=rows.length-headings;
-  const long=rows.some(r=>r.name.length>16);
-  return {width:long?224:184,height:34+28*Math.min(count,6)+24*Math.min(headings,2)};
+  let count=0, height=34;
+  for (const row of rows) {
+    height += row.title ? 24 : 28;
+    if (!row.title && ++count===6) break;
+  }
+  return {width:rows.some(r=>r.name.length>16)?224:184,height};
 }
 await current.listen("agent-list",async ({payload})=>{
   const ticket=++revision;

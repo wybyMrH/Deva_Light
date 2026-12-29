@@ -316,8 +316,11 @@ pub(crate) fn parse_wsl_distro_list(bytes: &[u8]) -> Vec<String> {
 fn decode_console_text(bytes: &[u8]) -> String {
     if looks_like_utf16le(bytes) {
         let utf16 = bytes
-            .chunks_exact(2)
-            .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(u16::from_le_bytes)
             .collect::<Vec<_>>();
         String::from_utf16_lossy(&utf16)
     } else {
