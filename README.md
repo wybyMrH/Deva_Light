@@ -2,7 +2,7 @@
 
 **Deva Light** = Developer's Traffic Light，开发者的红绿灯。
 
-桌面端 AI 编程助手状态监控工具，实时显示 Claude Code、Cursor 和 Codex 的运行状态。
+桌面端 AI 编程助手状态监控工具，实时显示 OpenCode、Codex、Claude Code 和 Cursor 的运行状态。
 
 <p align="center">
   <img src="docs/images/icon.png" alt="Deva Light 图标" width="96" />
@@ -16,17 +16,28 @@
 
 ## 功能特性
 
+### Windows 监控 WSL 中的 OpenCode 和 VS Code Codex
+
+1. 启动开发用的 WSL 发行版和 Windows 版 Deva Light，进入 **设置 → 远程连接 → WSL 监控**。
+2. 在对应发行版下点击 **安装 / 修复**，等待状态变为「已连接」。已有 OpenCode 终端执行 `/reload` 或重启，确认终端计数增加。
+3. 在 VS Code Remote WSL 的 Codex 插件中开始任务。点击灯组查看每个会话的数据来源、最近活动时间和等待原因。黄灯需要回到原工具处理。
+
+Windows 管理采集器的启动与断线重连，无需手动启动服务或开放端口。OpenCode 2.x 插件使用 WSL 默认用户的 `~/.config/opencode/cli.json`，仅汇报终端当前选中的会话。安装器要求标准 JSON，遇到符号链接或无法解析的配置会停止。插件和程序安装在 `~/.local/share/deva-light`，可在同一面板回滚到上一次安装的版本或卸载组件。卸载后重新加载 OpenCode。
+
+Codex 默认读取 WSL 的 `~/.codex/sessions`。采集器不可用时，Windows 通过 UNC 备用监听 Codex。灰色「失联」表示数据源中断，灯色保留最后一次已知状态。面板的 **复制脱敏诊断** 仅导出连接统计和近期状态变化。没有写入日志的审批、未连接的后台终端和无结束事件的异常退出无法可靠判断。
+
 ### 多编辑器监控
 
 | 工具 | 监控方式 | 支持平台 |
 |------|----------|----------|
 | **Claude Code** | HTTP Hook 事件推送 | Windows / macOS / Linux |
 | **Cursor** | HTTP Hook 事件推送 | Windows / macOS / Linux |
-| **Codex** | Sessions 文件监听 | Windows / macOS |
+| **Codex** | WSL 本地增量采集或 Sessions 文件监听 | Windows / macOS |
+| **OpenCode 2.x** | TUI 插件，通过 Unix Socket 汇报 | Windows 监控 WSL x64 |
 
 ### 项目聚合灯组
 
-- 每个**项目 + 来源**独立显示一组三色灯（本地 / WSL / SSH 分开显示）
+- 同一 WSL 发行版和用户的 OpenCode 与 Codex 共用项目灯组，其他工具按项目、来源和工具分别显示（本地 / WSL / SSH 分开显示）
 - 项目名显示在灯组上方，过长时自动换行，灯组本体**底部对齐**
 - 自动识别项目：Git root + `package.json` / `Cargo.toml` / `pyproject.toml` / `tauri.conf.json`
 - **无活跃任务时自动隐藏灯组**（仅 `Working` / `Waiting` 时显示）
@@ -48,7 +59,7 @@
 - 同一项目多会话时，灯组右上角显示会话数角标
 - 点击灯组外壳或项目名展开右侧抽屉
 - 会话按优先级排序：🟡 等待操作 > 🟢 工作中 > 🔴 已完成
-- 并行模式下可点击会话 chip（C / U / X）单独确认
+- 并行模式下可点击会话 chip（C / U / X / O）单独确认
 
 ### 跨平台与远程
 
@@ -58,7 +69,7 @@
 | **macOS** | 完整 GUI，.app / .dmg 安装包 |
 | **Ubuntu/Linux** | Hook-only 模式，转发到远程 GUI |
 
-- WSL 中只安装 hook 二进制，事件转发到 Windows GUI
+- WSL 中的 Claude 使用 Hook 转发，OpenCode 和 Codex 使用独立采集器
 - 支持配置**多台 SSH 主机**监控远程 Codex 会话
 - 灯组左上角来源标签：`本地` / `WSL` / `SSH` / `远程`
 

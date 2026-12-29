@@ -52,6 +52,8 @@ fn main() {
         .manage(Arc::clone(&http_server))
         .manage(app_lock)
         .invoke_handler(tauri::generate_handler![
+            ipc::collector_health,
+            ipc::configure_collector,
             ipc::confirm_light,
             ipc::confirm_session,
             ipc::remove_light,
@@ -201,43 +203,63 @@ fn main() {
                     .expect("notification status lock poisoned");
 
                 for light in &lights {
-                    let previous = last_statuses.insert(light.project_id.clone(), light.status);
-                    if previous == Some(light.status) {
-                        continue;
-                    }
+                    for session in &light.sessions {
+                        let previous = last_statuses.insert(session.session_id.clone(), session.status);
+                        if session.observation.as_ref().is_some_and(|o| o.quiet || o.disconnected) {
+                            continue;
+                        }
+                        if previous == Some(session.status) {
+                            continue;
+                        }
 
-                    let should_notify = match light.status {
-                        Status::Waiting => config.notify_on_waiting,
-                        Status::Error => config.notify_on_waiting,
-                        Status::Done => config.notify_on_done,
-                        _ => false,
-                    };
+                        let should_notify = match session.status {
+                            Status::Waiting => config.notify_on_waiting,
+                            Status::Error => config.notify_on_waiting,
+                            Status::Done => config.notify_on_done,
+                            _ => false,
+                        };
 
-                    if !should_notify {
-                        continue;
-                    }
+                        if !should_notify {
+                            continue;
+                        }
 
-                    let title = format!("Deva Light - {}", light.project_label);
-                    let body = match light.status {
-                        Status::Waiting => "AI 需要您的关注".to_string(),
-                        Status::Error => "AI 任务出现错误".to_string(),
-                        Status::Done => "任务已完成".to_string(),
-                        _ => String::new(),
-                    };
+                        let title = format!("Deva Light - {}", light.project_label);
+                        let body = match session.status {
+                            Status::Waiting => "AI 需要您的关注".to_string(),
+                            Status::Error => "AI 任务出现错误".to_string(),
+                            Status::Done => "任务已完成".to_string(),
+                            _ => String::new(),
+                        };
 
-                    // Notifications on macOS also require main thread dispatch.
-                    #[cfg(target_os = "macos")]
-                    {
-                        let app_for_notify = app_handle_for_notify.clone();
-                        let title_for_notify = title;
-                        let body_for_notify = body;
-                        let app_clone = app_for_notify.clone();
-                        let _ = app_for_notify.run_on_main_thread(move || {
-                            if let Err(error) = app_clone
+                        // Notifications on macOS also require main thread dispatch.
+                        #[cfg(target_os = "macos")]
+                        {
+                            let app_for_notify = app_handle_for_notify.clone();
+                            let title_for_notify = title;
+                            let body_for_notify = body;
+                            let app_clone = app_for_notify.clone();
+                            let _ = app_for_notify.run_on_main_thread(move || {
+                                if let Err(error) = app_clone
+                                    .notification()
+                                    .builder()
+                                    .title(title_for_notify)
+                                    .body(body_for_notify)
+                                    .show()
+                                {
+                                    log_warn(
+                                        "notification",
+                                        format!("failed to show notification: {error}"),
+                                    );
+                                }
+                            });
+                        }
+                        #[cfg(not(target_os = "macos"))]
+                        {
+                            if let Err(error) = app_handle_for_notify
                                 .notification()
                                 .builder()
-                                .title(title_for_notify)
-                                .body(body_for_notify)
+                                .title(title)
+                                .body(body)
                                 .show()
                             {
                                 log_warn(
@@ -245,33 +267,19 @@ fn main() {
                                     format!("failed to show notification: {error}"),
                                 );
                             }
-                        });
-                    }
-                    #[cfg(not(target_os = "macos"))]
-                    {
-                        if let Err(error) = app_handle_for_notify
-                            .notification()
-                            .builder()
-                            .title(title)
-                            .body(body)
-                            .show()
-                        {
-                            log_warn(
-                                "notification",
-                                format!("failed to show notification: {error}"),
-                            );
                         }
                     }
                 }
-
-                last_statuses.retain(|project_id, _| {
-                    lights.iter().any(|light| &light.project_id == project_id)
+                last_statuses.retain(|id, _| {
+                    lights.iter().any(|light| light.sessions.iter().any(|s| &s.session_id == id))
                 });
             });
 
             http_server
                 .start(Arc::clone(&aggregator), &app_config)
                 .map_err(std::io::Error::other)?;
+            #[cfg(windows)]
+            deva_light::wsl_collector::start(aggregator.clone());
             deva_light::codex_watcher::start_codex_watcher(Arc::clone(&aggregator))?;
             deva_light::claude_watcher::start_claude_watcher(Arc::clone(&aggregator));
             deva_light::cursor_watcher::start_cursor_watcher(Arc::clone(&aggregator));

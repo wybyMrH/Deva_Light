@@ -4,7 +4,7 @@
  * Shows individual session status when a project has multiple sessions.
  * Drawer expands to the right of the light group.
  *
- * Sorting: Error (flashing red) > Waiting (yellow) > Working (green) > Done/Idle (red)
+ * Sorting: Waiting (yellow) > Error (flashing red) > Working (green) > Done/Idle (red)
  */
 
 let currentDrawerProjectId = null;
@@ -57,8 +57,8 @@ export function updateDrawer(drawerRoot, sessions, projectLabel = "") {
   content.replaceChildren();
 
   const sorted = [...sessions].sort((a, b) => {
-    const priority = { Error: 0, Waiting: 1, Working: 2, Done: 3, Idle: 4 };
-    return (priority[a.status] || 99) - (priority[b.status] || 99);
+    const priority = { Error: 1, Waiting: 0, Working: 2, Done: 3, Idle: 4 };
+    return (priority[a.status] ?? 99) - (priority[b.status] ?? 99);
   });
 
   for (const session of sorted) {
@@ -110,6 +110,15 @@ function createSessionRow(session) {
   }
 
   info.append(name, tool);
+  if (session.observation) {
+    const { at, source, disconnected, interrupted } = session.observation;
+    const detail = document.createElement("span");
+    detail.className = "session-tool";
+    const state = disconnected ? "失联 · " : interrupted ? "已停止 · " : "";
+    detail.textContent = state + source + " · " + new Date(at).toLocaleTimeString();
+    info.appendChild(detail);
+    if (disconnected) indicator.textContent = "○";
+  }
 
   if (pendingAction) {
     row.classList.add("has-pending-action");
@@ -156,7 +165,7 @@ function createPendingActionMeta(pendingAction) {
 function formatDecisionLabel(decision) {
   switch (decision) {
     case "OpenProvider":
-      return "回到终端处理";
+      return "回到原工具处理";
     case "Dismiss":
       return "可确认清除";
     case "Approve":
@@ -191,6 +200,8 @@ function formatPendingKind(kind) {
 
 function formatToolLabel(tool) {
   switch (String(tool)) {
+    case "OpenCode":
+      return "OpenCode";
     case "Codex":
       return "Codex";
     case "Cursor":
@@ -258,8 +269,8 @@ export function updateProjectDrawer(drawerRoot, projects) {
   content.replaceChildren();
 
   const sorted = [...projects].sort((a, b) => {
-    const priority = { Error: 0, Waiting: 1, Working: 2, Done: 3, Idle: 4 };
-    return (priority[a.status] || 99) - (priority[b.status] || 99);
+    const priority = { Error: 1, Waiting: 0, Working: 2, Done: 3, Idle: 4 };
+    return (priority[a.status] ?? 99) - (priority[b.status] ?? 99);
   });
 
   for (const project of sorted) {

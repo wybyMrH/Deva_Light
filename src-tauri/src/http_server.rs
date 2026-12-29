@@ -179,7 +179,9 @@ impl HookEvent {
                 vec![UserDecisionKind::OpenProvider, UserDecisionKind::Dismiss]
             }
             ProviderId::Cursor => vec![UserDecisionKind::OpenProvider, UserDecisionKind::Dismiss],
-            ProviderId::Codex => vec![UserDecisionKind::OpenProvider, UserDecisionKind::Dismiss],
+            ProviderId::Codex | ProviderId::OpenCode => {
+                vec![UserDecisionKind::OpenProvider, UserDecisionKind::Dismiss]
+            }
         };
 
         Some(PendingActionSummary::new(
@@ -228,6 +230,7 @@ fn waiting_title(provider: ProviderId, event: &HookEvent) -> String {
         ProviderId::ClaudeCode => "Claude",
         ProviderId::Cursor => "Cursor",
         ProviderId::Codex => "Codex",
+        ProviderId::OpenCode => "OpenCode",
     };
     let detail = event
         .task_hint

@@ -998,3 +998,37 @@ fn platform_open_command(path: &str) -> Result<std::process::Command, String> {
     #[allow(unreachable_code)]
     Err("opening paths is not supported on this platform".to_string())
 }
+
+#[tauri::command]
+pub fn collector_health() -> serde_json::Value {
+    #[cfg(windows)]
+    {
+        serde_json::json!(deva_light::wsl_collector::health())
+    }
+    #[cfg(not(windows))]
+    {
+        serde_json::Value::Null
+    }
+}
+
+#[tauri::command]
+pub async fn configure_collector(
+    app: AppHandle,
+    distro: String,
+    action: String,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let resource = app.path().resource_dir().map_err(|e| e.to_string())?;
+        tauri::async_runtime::spawn_blocking(move || {
+            deva_light::wsl_collector::configure(&distro, &action, resource)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, distro, action);
+        Err("仅支持 Windows 桌面端".into())
+    }
+}

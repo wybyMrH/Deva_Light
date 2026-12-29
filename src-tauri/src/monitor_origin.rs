@@ -151,7 +151,7 @@ pub fn resolve_origin_display(
     }
 }
 
-fn wsl_distro_from_path(path: &Path) -> Option<String> {
+pub(crate) fn wsl_distro_from_path(path: &Path) -> Option<String> {
     let normalized = path.to_string_lossy().replace('\\', "/");
     let lower = normalized.to_ascii_lowercase();
 
@@ -160,8 +160,8 @@ fn wsl_distro_from_path(path: &Path) -> Option<String> {
             .split('/')
             .filter(|part| !part.is_empty())
             .collect();
-        if segments.len() >= 3 {
-            return Some(segments[2].to_string());
+        if segments.len() >= 2 {
+            return Some(segments[1].to_string());
         }
     }
 
@@ -182,6 +182,15 @@ fn wsl_distro_from_path(path: &Path) -> Option<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn both_unc_aliases_preserve_distro() {
+        for path in [r"\\wsl.localhost\Ubuntu\home\a", r"\\wsl$\Ubuntu\mnt\c"] {
+            assert_eq!(
+                wsl_distro_from_path(Path::new(path)).as_deref(),
+                Some("Ubuntu")
+            );
+        }
+    }
     #[test]
     fn detects_windows_local_path() {
         assert_eq!(

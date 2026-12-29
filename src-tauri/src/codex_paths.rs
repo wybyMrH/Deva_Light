@@ -20,18 +20,9 @@ static WSL_PATH_EXISTS_CACHE: LazyLock<Mutex<WslPathExistsCache>> =
     LazyLock::new(|| Mutex::new(WslPathExistsCache::default()));
 
 #[cfg(target_os = "windows")]
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct WslPathExistsCache {
     entries: std::collections::HashMap<PathBuf, (bool, Instant)>,
-}
-
-#[cfg(target_os = "windows")]
-impl Default for WslPathExistsCache {
-    fn default() -> Self {
-        Self {
-            entries: std::collections::HashMap::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,7 +191,7 @@ pub fn invalidate_wsl_discovery_cache() {
 #[cfg(not(target_os = "windows"))]
 pub fn invalidate_wsl_discovery_cache() {}
 
-fn default_codex_sessions_dir() -> PathBuf {
+pub(crate) fn default_codex_sessions_dir() -> PathBuf {
     if let Some(codex_home) = std::env::var_os("CODEX_HOME") {
         return PathBuf::from(codex_home).join("sessions");
     }
@@ -239,11 +230,7 @@ fn cached_windows_wsl_codex_sessions_dirs() -> Vec<PathBuf> {
 fn discover_windows_wsl_codex_sessions_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
 
-    if let Some(path) = windows_wsl_codex_sessions_dir(None) {
-        push_unique(&mut dirs, path);
-    }
-
-    for distro in parse_wsl_distro_list(&run_wsl_command(&["--list", "--quiet"])) {
+    for distro in parse_wsl_distro_list(&run_wsl_command(&["--list", "--running", "--quiet"])) {
         if let Some(path) = windows_wsl_codex_sessions_dir(Some(&distro)) {
             push_unique(&mut dirs, path);
         }
@@ -271,7 +258,7 @@ fn cached_wsl_path_exists(path: &Path) -> bool {
 }
 
 #[cfg(target_os = "windows")]
-fn windows_wsl_codex_sessions_dir(distro: Option<&str>) -> Option<PathBuf> {
+pub(crate) fn windows_wsl_codex_sessions_dir(distro: Option<&str>) -> Option<PathBuf> {
     const WSL_CODEX_SESSIONS_COMMAND: &str =
         r#"codex_home="${CODEX_HOME:-$HOME/.codex}"; wslpath -w "$codex_home/sessions""#;
 

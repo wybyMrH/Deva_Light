@@ -300,7 +300,7 @@ pub(crate) fn live_claude_session_ids() -> HashSet<String> {
 
     let mut ids: HashSet<String> = entries
         .into_iter()
-        .filter(|entry| is_session_process_alive(entry))
+        .filter(is_session_process_alive)
         .map(|entry| entry.session.session_id)
         .collect();
     ids.extend(recent_claude_transcript_session_ids());
@@ -316,7 +316,7 @@ pub(crate) fn discover_claude_sessions() -> Vec<(String, PathBuf)> {
 
     let mut discovered: Vec<(String, PathBuf)> = entries
         .into_iter()
-        .filter(|entry| is_session_process_alive(entry))
+        .filter(is_session_process_alive)
         .map(|entry| (entry.session.session_id, PathBuf::from(&entry.session.cwd)))
         .collect();
 

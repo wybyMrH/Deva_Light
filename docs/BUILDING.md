@@ -1,10 +1,11 @@
 # Building Deva Light
 
-Last updated: 2026-06-06
+Last updated: 2026-12-29
 
-Deva Light is a Tauri 2 desktop app with two Rust binaries:
+Deva Light is a Tauri 2 desktop app with three Rust binaries:
 
-- `deva-light`: the Tauri desktop app.
+- `deva-light` runs the Tauri desktop app.
+- `deva-collector` runs in WSL and ships as a Linux x64 resource in the Windows bundle.
 - `deva-light-hook`: the Claude Code hook helper bundled into the app and copied to `~/.deva_light/bin/` on startup.
 
 ## Prerequisites
@@ -82,13 +83,24 @@ The main config currently targets the Windows hook binary:
 
 ```json
 "resources": {
-  "../target/release/deva-light-hook.exe": "deva-light-hook.exe"
+  "../target/release/deva-light-hook.exe": "deva-light-hook.exe",
+  "../target/release/deva-collector": "deva-collector"
 }
 ```
 
 For macOS, the bundled hook binary should be `deva-light-hook` without the `.exe` suffix.
 
 ## Windows Build
+
+Build the Linux collector before starting Windows development or packaging. In WSL, run the following from the same repository checkout on a mounted Windows drive.
+
+```bash
+cargo build -p deva-collector --locked --release
+cargo test -p deva-collector --locked
+node --test collector/tests/tui.mjs
+```
+
+Use a separate Linux target directory if the Windows build shares Cargo caches. Copy the resulting Linux binary to `target/release/deva-collector` in the checkout. CI builds a static x86_64 Linux musl binary and transfers it to the Windows job.
 
 Run from the repository root on Windows:
 
@@ -174,7 +186,8 @@ Windows can keep:
 {
   "bundle": {
     "resources": {
-      "../target/release/deva-light-hook.exe": "deva-light-hook.exe"
+      "../target/release/deva-light-hook.exe": "deva-light-hook.exe",
+  "../target/release/deva-collector": "deva-collector"
     }
   }
 }

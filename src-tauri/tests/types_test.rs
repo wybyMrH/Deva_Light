@@ -4,7 +4,7 @@ use std::time::Instant;
 
 #[test]
 fn test_status_ordering() {
-    assert!(Status::Error > Status::Waiting);
+    assert!(Status::Waiting > Status::Error);
     assert!(Status::Waiting > Status::Working);
     assert!(Status::Working > Status::Done);
     assert!(Status::Done > Status::Idle);
@@ -16,7 +16,7 @@ fn test_status_max() {
     assert_eq!(statuses.iter().max(), Some(&Status::Working));
 
     let with_error = [Status::Working, Status::Waiting, Status::Error];
-    assert_eq!(with_error.iter().max(), Some(&Status::Error));
+    assert_eq!(with_error.iter().max(), Some(&Status::Waiting));
 }
 
 #[test]
@@ -46,6 +46,7 @@ fn test_light_state_aggregation() {
         monitor_origin: Some(MonitorOrigin::Local),
         process_id: None,
         last_hook_at: None,
+        observation: None,
     });
     light.aggregate_status();
     assert_eq!(light.status, Status::Working);
@@ -62,11 +63,12 @@ fn test_light_state_aggregation() {
         monitor_origin: Some(MonitorOrigin::Local),
         process_id: None,
         last_hook_at: None,
+        observation: None,
     });
     light.aggregate_status();
     assert_eq!(light.status, Status::Waiting);
 
-    // Add error session - should override waiting
+    // Add error session - waiting keeps priority
     light.sessions.push(SessionRef {
         session_id: "s3".to_string(),
         tool: Tool::Codex,
@@ -78,9 +80,10 @@ fn test_light_state_aggregation() {
         monitor_origin: Some(MonitorOrigin::Local),
         process_id: None,
         last_hook_at: None,
+        observation: None,
     });
     light.aggregate_status();
-    assert_eq!(light.status, Status::Error);
+    assert_eq!(light.status, Status::Waiting);
 }
 
 #[test]
@@ -105,6 +108,7 @@ fn cursor_idle_session_keeps_light_visible() {
         monitor_origin: Some(MonitorOrigin::Local),
         process_id: None,
         last_hook_at: None,
+        observation: None,
     });
 
     assert!(light.is_active());

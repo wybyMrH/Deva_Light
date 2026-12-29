@@ -377,7 +377,7 @@ pub fn install_cursor_hooks_with_resource_dir(
 pub fn refresh_wsl_hooks() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "windows")]
     {
-        return install_wsl_hooks();
+        install_wsl_hooks()
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -472,7 +472,7 @@ fn install_wsl_hooks() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut installed = 0usize;
 
-    for distro in parse_wsl_distro_list(&run_wsl_command(&["--list", "--quiet"])) {
+    for distro in parse_wsl_distro_list(&run_wsl_command(&["--list", "--running", "--quiet"])) {
         let Some(settings_path) = wsl_claude_settings_path(&distro) else {
             continue;
         };
@@ -525,7 +525,7 @@ fn install_wsl_hooks() -> Result<(), Box<dyn std::error::Error>> {
 fn remove_wsl_hooks() -> Result<(), Box<dyn std::error::Error>> {
     let mut removed = 0usize;
 
-    for distro in parse_wsl_distro_list(&run_wsl_command(&["--list", "--quiet"])) {
+    for distro in parse_wsl_distro_list(&run_wsl_command(&["--list", "--running", "--quiet"])) {
         let Some(settings_path) = wsl_claude_settings_path(&distro) else {
             continue;
         };

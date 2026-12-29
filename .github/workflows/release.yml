@@ -26,6 +26,15 @@ jobs:
       - name: Build Linux hook binary
         run: cargo build -p deva-light-hook --release --locked
 
+      - name: Build WSL collector
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --locked --release --target x86_64-unknown-linux-musl -p deva-collector
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wsl-collector
+          path: target/x86_64-unknown-linux-musl/release/deva-collector
+
       - name: Package hook release files
         run: |
           mkdir -p dist
@@ -86,6 +95,11 @@ jobs:
             target/x86_64-apple-darwin/release/deva-light-hook
           chmod +x target/release/deva-light-hook
 
+      - uses: actions/download-artifact@v4
+        if: matrix.platform == 'windows-latest'
+        with:
+          name: wsl-collector
+          path: target/release
       - name: Build bundled hook (Windows)
         if: matrix.platform == 'windows-latest'
         run: cargo build -p deva-light-hook --release --locked

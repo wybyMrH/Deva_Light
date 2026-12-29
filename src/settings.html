@@ -91,6 +91,16 @@
 
           <!-- 远程连接 -->
           <section class="panel" id="panel-remote" data-title="远程连接" data-desc="WSL / Ubuntu / SSH 远程监控">
+            <article class="card" id="collector-card" hidden>
+              <h2>WSL 监控</h2>
+              <p class="card-intro">OpenCode 2.x 终端和 VS Code Remote WSL 中的 Codex。安装后在 OpenCode 执行 /reload 或重启终端。</p>
+              <div id="collector-list" aria-live="polite"></div>
+              <div class="actions">
+                <button type="button" id="collector-refresh">重新检测</button>
+                <button type="button" id="collector-copy">复制脱敏诊断</button>
+              </div>
+              <output id="collector-result"></output>
+            </article>
             <article class="card">
               <h2>Hook 转发</h2>
               <p class="card-intro">Claude Code 在 WSL 或远程 Ubuntu 上运行时，需将事件转发到本机 GUI。</p>

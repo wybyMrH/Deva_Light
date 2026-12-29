@@ -3,7 +3,7 @@ use crate::agent_event::{
 };
 use crate::aggregator::StateAggregator;
 use crate::codex_paths::{
-    auto_codex_sessions_dirs, codex_session_root_summary_for_auto, is_wsl_unc_path,
+    codex_session_root_summary_for_auto, default_codex_sessions_dir, is_wsl_unc_path,
     CodexSessionRootSummary,
 };
 use crate::config::load_app_config;
@@ -59,11 +59,31 @@ pub fn start_codex_watcher(aggregator: Arc<StateAggregator>) -> io::Result<()> {
     Ok(())
 }
 
+// The Windows supervisor owns default WSL session roots in both transports.
+// Keep explicitly configured, non-standard UNC directories on the old watcher.
+fn legacy_config() -> crate::config::AppConfig {
+    let mut config = load_app_config();
+    if config
+        .codex_session_paths
+        .iter()
+        .any(|p| is_wsl_unc_path(Path::new(p)))
+    {
+        let managed = crate::codex_paths::auto_codex_sessions_dirs();
+        config.codex_session_paths.retain(|p| {
+            !is_wsl_unc_path(Path::new(p))
+                || !managed
+                    .iter()
+                    .any(|m| normalize_path_key(&m.to_string_lossy()) == normalize_path_key(p))
+        });
+    }
+    config
+}
+
 fn run_codex_watcher(aggregator: Arc<StateAggregator>) {
     let mut files = HashMap::new();
     let mut baseline = true;
-    let auto_roots = auto_codex_sessions_dirs();
-    let mut roots = codex_session_root_summary_for_auto(&auto_roots, &load_app_config());
+    let auto_roots = [default_codex_sessions_dir()];
+    let mut roots = codex_session_root_summary_for_auto(&auto_roots, &legacy_config());
     let mut last_wsl_scan = SystemTime::now()
         .checked_sub(WSL_SCAN_INTERVAL)
         .unwrap_or(SystemTime::UNIX_EPOCH);
@@ -75,7 +95,7 @@ fn run_codex_watcher(aggregator: Arc<StateAggregator>) {
             continue;
         }
 
-        let next_roots = codex_session_root_summary_for_auto(&auto_roots, &load_app_config());
+        let next_roots = codex_session_root_summary_for_auto(&auto_roots, &legacy_config());
         if next_roots != roots {
             log_root_summary("reloaded Codex session roots", &next_roots);
             roots = next_roots;
@@ -542,11 +562,6 @@ fn codex_pending_action(
             PendingActionKind::UserQuestion,
             "Codex 等待用户输入，请回到终端处理".to_string(),
         )
-    } else if matches!(tool_name, "create_goal" | "update_goal") {
-        (
-            PendingActionKind::UserQuestion,
-            "Codex 目标模式需要你确认，请回到终端处理".to_string(),
-        )
     } else {
         (
             PendingActionKind::ToolApproval,
@@ -653,6 +668,7 @@ pub fn parse_codex_line(line: &str) -> serde_json::Result<CodexLineEvent> {
         "session_meta" => {
             let session_id = payload
                 .get("id")
+                .or_else(|| payload.get("session_id"))
                 .and_then(Value::as_str)
                 .unwrap_or("unknown")
                 .to_string();
@@ -678,6 +694,9 @@ pub fn parse_codex_line(line: &str) -> serde_json::Result<CodexLineEvent> {
                 "task_started" | "user_message" | "agent_message" | "patch_apply_begin"
                 | "patch_apply_end" | "exec_command_begin" | "exec_command_end"
                 | "web_search_begin" | "web_search_end" => CodexLineEvent::Status(Status::Working),
+                "turn_aborted" if payload["reason"] == "interrupted" => {
+                    CodexLineEvent::Status(Status::Idle)
+                }
                 "task_complete" => CodexLineEvent::Status(Status::Done),
                 "notification" => match payload_error_signal(payload) {
                     Some(message) => CodexLineEvent::Error {
@@ -801,7 +820,7 @@ fn codex_response_item_type_is_error(payload_type: &str) -> bool {
 fn status_for_tool_call_payload(tool_call: &str, payload: &Value) -> Status {
     match tool_call {
         "request_user_input" => Status::Waiting,
-        "create_goal" | "update_goal" => Status::Waiting,
+
         _ if tool_name_requires_attention(tool_call)
             || tool_call_requires_confirmation(payload) =>
         {
@@ -1063,8 +1082,8 @@ fn process_new_lines_ssh(
 }
 
 pub(crate) fn live_codex_session_ids() -> HashSet<String> {
-    let auto_roots = auto_codex_sessions_dirs();
-    let roots = codex_session_root_summary_for_auto(&auto_roots, &load_app_config());
+    let auto_roots = [default_codex_sessions_dir()];
+    let roots = codex_session_root_summary_for_auto(&auto_roots, &legacy_config());
     let tracked_paths = HashSet::new();
     let mut session_ids = HashSet::new();
 
@@ -1494,7 +1513,7 @@ mod tests {
             .unwrap(),
             CodexLineEvent::ToolCall {
                 name: "create_goal".to_string(),
-                status: Status::Waiting,
+                status: Status::Working,
             }
         );
 
@@ -1724,7 +1743,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_goal_mode_tool_call_marks_session_waiting_until_output() {
+    fn codex_goal_mode_alone_does_not_require_attention() {
         let root = std::env::temp_dir().join(unique_name("ai-light-codex-root"));
         let project = std::env::temp_dir().join(unique_name("ai-light-codex-project"));
         fs::create_dir_all(&root).unwrap();
@@ -1750,15 +1769,9 @@ mod tests {
 
         let lights = aggregator.get_lights();
         assert_eq!(lights.len(), 1);
-        assert_eq!(lights[0].status, Status::Waiting);
+        assert_eq!(lights[0].status, Status::Working);
         assert_eq!(lights[0].last_tool_call.as_deref(), Some("create_goal"));
-        assert_eq!(
-            lights[0].sessions[0]
-                .pending_action
-                .as_ref()
-                .map(|action| action.kind),
-            Some(PendingActionKind::UserQuestion)
-        );
+        assert!(lights[0].sessions[0].pending_action.is_none());
 
         fs::write(
             &rollout,

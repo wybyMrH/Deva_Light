@@ -35,7 +35,10 @@ pub fn refresh_tracked_sessions(aggregator: &StateAggregator) -> RefreshLightsRe
 
         let is_live = match session.tool {
             Tool::ClaudeCode => live_claude.contains(&session.session_id),
-            Tool::Codex => live_codex.contains(&session.session_id),
+            Tool::OpenCode => true,
+            Tool::Codex => {
+                session.session_id.starts_with("wsl/") || live_codex.contains(&session.session_id)
+            }
             Tool::Cursor => {
                 live_cursor.contains(&session.session_id)
                     || aggregator

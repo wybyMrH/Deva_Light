@@ -910,3 +910,9 @@ button.ghost {
     grid-template-columns: 1fr;
   }
 }
+
+.collector-entry { display: grid; gap: 8px; padding: 12px 0; }
+.collector-entry button { margin-right: 8px; }
+.collector-entry small, #collector-result { opacity: .8; overflow-wrap: anywhere; }
+#collector-result { display: block; margin-top: 8px; }
+#collector-card[hidden] { display: none; }

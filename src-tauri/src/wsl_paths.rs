@@ -11,21 +11,20 @@ use std::time::{Duration, Instant};
 const WSL_PATH_CACHE_TTL: Duration = Duration::from_secs(60);
 
 #[cfg(target_os = "windows")]
-static CLAUDE_SESSIONS_CACHE: LazyLock<Mutex<Option<(Instant, Vec<PathBuf>)>>> =
-    LazyLock::new(|| Mutex::new(None));
+type PathCache = LazyLock<Mutex<Option<(Instant, Vec<PathBuf>)>>>;
+#[cfg(windows)]
+static CLAUDE_SESSIONS_CACHE: PathCache = LazyLock::new(|| Mutex::new(None));
 #[cfg(target_os = "windows")]
-static CLAUDE_PROJECTS_CACHE: LazyLock<Mutex<Option<(Instant, Vec<PathBuf>)>>> =
-    LazyLock::new(|| Mutex::new(None));
+static CLAUDE_PROJECTS_CACHE: PathCache = LazyLock::new(|| Mutex::new(None));
 #[cfg(target_os = "windows")]
-static CURSOR_PROJECTS_CACHE: LazyLock<Mutex<Option<(Instant, Vec<PathBuf>)>>> =
-    LazyLock::new(|| Mutex::new(None));
+static CURSOR_PROJECTS_CACHE: PathCache = LazyLock::new(|| Mutex::new(None));
 
 #[cfg(target_os = "windows")]
 fn wsl_path_for_each_distro(shell_command: &str) -> Vec<PathBuf> {
     let mut paths = Vec::new();
 
-    for distro in parse_wsl_distro_list(&run_wsl_command(&["--list", "--quiet"])) {
-        let mut args = vec!["-d", distro.as_str(), "-e", "sh", "-lc", shell_command];
+    for distro in parse_wsl_distro_list(&run_wsl_command(&["--list", "--running", "--quiet"])) {
+        let args = vec!["-d", distro.as_str(), "-e", "sh", "-lc", shell_command];
         if let Some(path) = path_from_console_output(&run_wsl_command(&args)) {
             push_unique(&mut paths, path);
         }
@@ -35,10 +34,7 @@ fn wsl_path_for_each_distro(shell_command: &str) -> Vec<PathBuf> {
 }
 
 #[cfg(target_os = "windows")]
-fn cached_paths(
-    cache: &LazyLock<Mutex<Option<(Instant, Vec<PathBuf>)>>>,
-    shell_command: &str,
-) -> Vec<PathBuf> {
+fn cached_paths(cache: &PathCache, shell_command: &str) -> Vec<PathBuf> {
     let Ok(mut cache) = cache.lock() else {
         return wsl_path_for_each_distro(shell_command);
     };

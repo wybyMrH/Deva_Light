@@ -466,3 +466,7 @@ body {
     opacity: 1;
   }
 }
+
+.tool-chip.opencode, .lamp-icon.opencode { color: #8ee9cf; }
+.origin-chip.disconnected { background: #535863; color: white; }
+.traffic-light.disconnected .lamp { filter: grayscale(1); opacity: .55; animation: none; }

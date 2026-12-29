@@ -184,7 +184,7 @@ async function beginWindowDrag(event) {
 }
 
 function statusPriority(status) {
-  return ({ Error: 4, Waiting: 3, Working: 2, Done: 1, Idle: 0 }[status] ?? 0);
+  return ({ Error: 3, Waiting: 4, Working: 2, Done: 1, Idle: 0 }[status] ?? 0);
 }
 
 function isRedStatus(status) {
@@ -439,7 +439,7 @@ function createProjectLight(lightState) {
       return;
     }
 
-    if (status === "Waiting" && hasPendingAction(sessions)) {
+    if ((status === "Waiting" && hasPendingAction(sessions)) || (sessions[0]?.observation && !event.target.closest(".lamp.on"))) {
       event.stopPropagation();
       hideMenu();
       toggleSessionDrawer(projectId, root.lightState);
@@ -576,7 +576,10 @@ function updateOriginChip(root, lightState, origin) {
   const detail = lightState.origin_detail || lightState.originDetail || originLabel(origin);
   const originKey = lightState.origin_key || lightState.originKey || key;
 
-  chip.textContent = abbreviateOriginDisplay(display);
+  const disconnected = lightState.sessions?.filter(s => s.observation?.disconnected).length || 0;
+  root.classList.toggle("disconnected", disconnected > 0 && disconnected === lightState.sessions.length);
+  chip.classList.toggle("disconnected", disconnected > 0);
+  chip.textContent = disconnected ? "失联" : abbreviateOriginDisplay(display);
   chip.title = `${originLabel(origin)} · ${detail}\n来源键：${originKey}`;
   chip.classList.toggle("hidden", key === "local" || root.classList.contains("traffic-light--app"));
   chip.dataset.origin = key;
@@ -657,6 +660,8 @@ function createLamp(color, isOn) {
 
 function toolMeta(tool) {
   switch (String(tool)) {
+    case "OpenCode":
+      return { label: "OpenCode", chipClass: "opencode", shortLabel: "O", icon: "▣" };
     case "Codex":
       return { label: "Codex", chipClass: "codex", shortLabel: "X", icon: "◇" };
     case "Cursor":

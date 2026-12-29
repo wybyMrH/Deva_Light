@@ -89,6 +89,7 @@ impl StateAggregator {
                 monitor_origin: Some(origin),
                 process_id: None,
                 last_hook_at: None,
+                observation: None,
             });
             light.last_event_at = Instant::now();
             light.aggregate_status();
@@ -97,6 +98,174 @@ impl StateAggregator {
         }
 
         self.notify_change();
+    }
+
+    /// Replace only the changed observations in a snapshot. A repeated heartbeat
+    /// must never recreate a dismissed lamp or extend its retention timer.
+    pub fn sync_wsl(
+        &self,
+        distro: &str,
+        frame: &deva_collector::Snapshot,
+        fallback: bool,
+        initial: bool,
+        previous: &mut HashMap<String, deva_collector::Session>,
+    ) {
+        use crate::agent_event::{PendingActionKind, ProviderId, UserDecisionKind};
+        use crate::monitor_origin::MonitorOrigin;
+        use crate::types::Observation;
+        use deva_collector::Phase;
+        let mut next = HashMap::new();
+        let mut changed = false;
+        let mut state = self.state.write().expect("aggregator state lock poisoned");
+        for (tool, batch) in [
+            (Tool::Codex, &frame.codex),
+            (Tool::OpenCode, &frame.opencode),
+        ] {
+            for event in batch {
+                let id = format!("wsl/{distro}/{}/{}/{}", frame.user, tool.as_key(), event.id);
+                let old = previous.get(&id);
+                next.insert(id.clone(), event.clone());
+                if !initial && old == Some(event) {
+                    continue;
+                }
+                let status = match event.phase {
+                    Phase::Working => Status::Working,
+                    Phase::Question | Phase::Permission => Status::Waiting,
+                    Phase::Done | Phase::Interrupted => Status::Done,
+                    Phase::Error => Status::Error,
+                };
+                let quiet = initial || event.quiet || event.phase == Phase::Interrupted;
+                if (initial || event.quiet) && status == Status::Done {
+                    if state.session_to_light.contains_key(&id) {
+                        remove_existing_session(&mut state, &id);
+                        changed = true;
+                    }
+                    continue;
+                }
+                let cwd = event.cwd.trim_end_matches('/');
+                let project = format!("wsl://{distro}/{}{}", frame.user, cwd);
+                let label = cwd.rsplit('/').next().unwrap_or(cwd);
+                let source = if fallback {
+                    "UNC"
+                } else if tool == Tool::Codex {
+                    "JSONL"
+                } else {
+                    "TUI"
+                };
+                let action = if status == Status::Waiting {
+                    let provider = if tool == Tool::Codex {
+                        ProviderId::Codex
+                    } else {
+                        ProviderId::OpenCode
+                    };
+                    let (kind, title) = if event.phase == Phase::Question {
+                        (PendingActionKind::UserQuestion, "等待回答问题")
+                    } else {
+                        (PendingActionKind::PermissionRequest, "等待权限审批")
+                    };
+                    Some(PendingActionSummary::new(
+                        provider,
+                        &id,
+                        kind,
+                        title,
+                        vec![UserDecisionKind::OpenProvider],
+                        120_000,
+                    ))
+                } else {
+                    None
+                };
+                if state
+                    .session_to_light
+                    .get(&id)
+                    .is_some_and(|key| key != &project)
+                {
+                    remove_existing_session(&mut state, &id);
+                }
+                if !state.lights.contains_key(&project) {
+                    state.light_order.push(project.clone());
+                }
+                state.session_to_light.insert(id.clone(), project.clone());
+                let light = state.lights.entry(project.clone()).or_insert_with(|| {
+                    LightState::new(
+                        project.clone(),
+                        project,
+                        label.into(),
+                        MonitorOrigin::Wsl,
+                        format!("wsl:{distro}"),
+                        distro.into(),
+                    )
+                });
+                light.workspace_path = Some(format!(
+                    r"\\wsl.localhost\{distro}{}",
+                    cwd.replace('/', r"\")
+                ));
+                let session = SessionRef {
+                    session_id: id.clone(),
+                    tool,
+                    status,
+                    started_at: Instant::now(),
+                    task_name: event.tool.clone(),
+                    error_message: (status == Status::Error)
+                        .then(|| "任务失败，请查看原工具".into()),
+                    pending_action: action,
+                    monitor_origin: Some(MonitorOrigin::Wsl),
+                    process_id: None,
+                    last_hook_at: None,
+                    observation: Some(Observation {
+                        at: event.at,
+                        source,
+                        disconnected: false,
+                        interrupted: event.phase == Phase::Interrupted,
+                        quiet,
+                    }),
+                };
+                if let Some(existing) = light.sessions.iter_mut().find(|s| s.session_id == id) {
+                    *existing = session;
+                } else {
+                    light.sessions.push(session);
+                }
+                light.last_event_at = Instant::now();
+                light.last_tool_call.clone_from(&event.tool);
+                refresh_last_error(light);
+                light.aggregate_status();
+                changed = true;
+            }
+        }
+        for (id, last) in previous.iter() {
+            if next.contains_key(id) {
+                continue;
+            }
+            if (!frame.codex_online && id.split('/').nth(3) == Some("codex"))
+                || (fallback && id.split('/').nth(3) == Some("opencode"))
+            {
+                next.insert(id.clone(), last.clone());
+                if let Some(key) = state.session_to_light.get(id).cloned() {
+                    if let Some(session) = state
+                        .lights
+                        .get_mut(&key)
+                        .and_then(|l| l.sessions.iter_mut().find(|s| s.session_id == *id))
+                    {
+                        if let Some(obs) = session.observation.as_mut() {
+                            changed |= !obs.disconnected;
+                            obs.disconnected = true;
+                        }
+                    }
+                }
+            } else {
+                remove_existing_session(&mut state, id);
+                changed = true;
+            }
+        }
+        if changed {
+            for light in state.lights.values_mut() {
+                light.aggregate_status();
+            }
+        }
+        *previous = next;
+        drop(state);
+        if changed {
+            self.notify_change();
+        }
     }
 
     pub fn workspace_path(&self, light_id: &str) -> Option<String> {
@@ -524,6 +693,22 @@ impl StateAggregator {
         {
             let mut state = self.state.write().expect("aggregator state lock poisoned");
             let now = Instant::now();
+            // A finished WSL turn can share a lamp with a long-running one.
+            let expired_sessions: Vec<_> = state
+                .lights
+                .values()
+                .flat_map(|l| &l.sessions)
+                .filter(|s| {
+                    s.observation.is_some()
+                        && s.status == Status::Done
+                        && now.saturating_duration_since(s.started_at) >= retention
+                })
+                .map(|s| s.session_id.clone())
+                .collect();
+            for id in expired_sessions {
+                remove_existing_session(&mut state, &id);
+                removed = true;
+            }
             let expired_light_ids: Vec<String> = state
                 .lights
                 .iter()

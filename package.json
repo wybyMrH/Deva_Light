@@ -1,6 +1,6 @@
 {
   "name": "ai-light",
-  "version": "0.2.6",
+  "version": "0.3.0",
   "private": true,
   "scripts": {
     "dev": "npx @tauri-apps/cli@2 dev",

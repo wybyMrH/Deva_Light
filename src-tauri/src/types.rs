@@ -16,14 +16,15 @@ pub enum Status {
     Idle = 0,    // Red - session started, waiting for first prompt
     Done = 1,    // Red - session ended / task complete
     Working = 2, // Green - AI is actively working
-    Waiting = 3, // Yellow - needs user attention (permission, notification)
-    Error = 4,   // Flashing red - error / failed retry / auth or network problem
+    Waiting = 4, // Yellow - needs user attention (permission, notification)
+    Error = 3,   // Flashing red - error / failed retry / auth or network problem
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Tool {
     ClaudeCode,
     Codex,
+    OpenCode,
     Cursor,
 }
 
@@ -32,6 +33,7 @@ impl Tool {
         match self {
             Self::ClaudeCode => "claude",
             Self::Codex => "codex",
+            Self::OpenCode => "opencode",
             Self::Cursor => "cursor",
         }
     }
@@ -70,6 +72,18 @@ pub struct SessionRef {
     /// Last hook/HTTP event for this session (not watcher restores).
     #[serde(skip)]
     pub last_hook_at: Option<Instant>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub observation: Option<Observation>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Observation {
+    pub at: u64,
+    pub source: &'static str,
+    pub disconnected: bool,
+    pub interrupted: bool,
+    #[serde(skip)]
+    pub quiet: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -124,8 +138,10 @@ impl LightState {
         self.status = self
             .sessions
             .iter()
+            .filter(|s| !s.observation.as_ref().is_some_and(|o| o.disconnected))
             .map(|s| s.status)
             .max()
+            .or_else(|| self.sessions.iter().map(|s| s.status).max())
             .unwrap_or(Status::Idle);
     }
 

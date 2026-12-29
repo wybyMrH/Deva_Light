@@ -8,6 +8,7 @@ pub enum ProviderId {
     ClaudeCode,
     Cursor,
     Codex,
+    OpenCode,
 }
 
 impl ProviderId {
@@ -16,6 +17,7 @@ impl ProviderId {
             Self::ClaudeCode => Tool::ClaudeCode,
             Self::Cursor => Tool::Cursor,
             Self::Codex => Tool::Codex,
+            Self::OpenCode => Tool::OpenCode,
         }
     }
 }
@@ -204,6 +206,7 @@ fn provider_slug(provider: ProviderId) -> &'static str {
         ProviderId::ClaudeCode => "claude",
         ProviderId::Cursor => "cursor",
         ProviderId::Codex => "codex",
+        ProviderId::OpenCode => "opencode",
     }
 }
 

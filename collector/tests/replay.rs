@@ -1,0 +1,147 @@
+use deva_collector::{Phase, Scanner};
+use serde_json::json;
+use std::{fs, io::Write, path::PathBuf};
+
+struct Fixture(PathBuf);
+impl Fixture {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "deva-{name}-{}-{}",
+            std::process::id(),
+            deva_collector::now()
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+    fn write(&self, segment: &str, line: &str) {
+        fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.0.join(format!("rollout-{segment}.jsonl")))
+            .unwrap()
+            .write_all(line.as_bytes())
+            .unwrap()
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+fn event(t: u32, kind: &str, turn: &str) -> String {
+    format!(
+        "{}\n",
+        json!({"timestamp":format!("2026-01-01T00:00:{t:02}Z"),"type":"event_msg","payload":{"type":kind,"turn_id":turn}})
+    )
+}
+const META: &str =
+    "{\"type\":\"session_meta\",\"payload\":{\"session_id\":\"same\",\"cwd\":\"/work\"}}\n";
+
+#[test]
+fn late_segment_cannot_close_or_resurrect_another_turn() {
+    let dir = Fixture::new("segments");
+    let mut scanner = Scanner::default();
+    dir.write("a", &format!("{META}{}", event(1, "task_started", "first")));
+    dir.write(
+        "b",
+        &format!("{META}{}", event(2, "task_started", "second")),
+    );
+    scanner.scan(&dir.0).unwrap();
+    dir.write("a", &event(3, "task_complete", "first"));
+    scanner.scan(&dir.0).unwrap();
+    assert_eq!(scanner.sessions().len(), 1);
+    assert_eq!(scanner.sessions()[0].phase, Phase::Working);
+    fs::remove_file(dir.0.join("rollout-a.jsonl")).unwrap();
+    scanner.scan(&dir.0).unwrap();
+    assert_eq!(scanner.sessions().len(), 1);
+    dir.write("b", &event(4, "task_complete", "second"));
+    dir.write("b", &event(5, "item_completed", "second"));
+    scanner.scan(&dir.0).unwrap();
+    assert!(scanner.sessions().is_empty());
+    dir.write("b", &event(6, "task_started", "third"));
+    scanner.scan(&dir.0).unwrap();
+    assert_eq!(scanner.sessions()[0].phase, Phase::Working);
+}
+#[test]
+fn partial_lines_errors_truncation_and_guardian() {
+    let dir = Fixture::new("partial");
+    let mut scanner = Scanner::default();
+    dir.write("a", META);
+    dir.write("a", "bad json\n{\"payload\":{\"type\":\"task_started\"}}");
+    dir.write("b","{\"type\":\"session_meta\",\"payload\":{\"thread_source\":\"guardian_review\",\"id\":\"internal\",\"cwd\":\"/work\"}}\n");
+    dir.write("b", &event(2, "task_started", "b"));
+    scanner.scan(&dir.0).unwrap();
+    assert!(scanner.sessions().is_empty());
+    dir.write("a", "\n");
+    scanner.scan(&dir.0).unwrap();
+    assert_eq!(scanner.errors, 1);
+    assert_eq!(scanner.sessions().len(), 1);
+    fs::write(dir.0.join("rollout-a.jsonl"), "").unwrap();
+    scanner.scan(&dir.0).unwrap();
+    assert!(scanner.sessions().is_empty());
+}
+#[test]
+fn waiting_interrupted_and_metadata_only() {
+    let dir = Fixture::new("waiting");
+    let mut scanner = Scanner::default();
+    dir.write("a", META);
+    for (payload, expected) in [
+        (json!({"type":"task_started"}), Phase::Working),
+        (
+            json!({"type":"function_call","name":"create_goal"}),
+            Phase::Working,
+        ),
+        (
+            json!({"type":"function_call","name":"request_user_input","call_id":"x"}),
+            Phase::Question,
+        ),
+        (
+            json!({"type":"item_completed","item":{"type":"CommandExecution","output":"PRIVATE"}}),
+            Phase::Question,
+        ),
+        (
+            json!({"type":"function_call_output","call_id":"y"}),
+            Phase::Question,
+        ),
+        (
+            json!({"type":"function_call_output","call_id":"x"}),
+            Phase::Working,
+        ),
+        (json!({"type":"permission_request"}), Phase::Permission),
+        (
+            json!({"type":"turn_aborted","reason":"interrupted"}),
+            Phase::Interrupted,
+        ),
+    ] {
+        dir.write("a", &format!("{}\n", json!({"payload":payload})));
+        scanner.scan(&dir.0).unwrap();
+        let sessions = scanner.sessions();
+        assert_eq!(sessions[0].phase, expected);
+        assert!(!serde_json::to_string(&sessions)
+            .unwrap()
+            .contains("PRIVATE"));
+    }
+}
+
+#[test]
+fn async_acknowledgement_does_not_answer_question() {
+    let dir = Fixture::new("async");
+    let mut scanner = Scanner::default();
+    dir.write("a", META);
+    for (payload, phase) in [
+        (json!({"type":"task_started"}), Phase::Working),
+        (
+            json!({"type":"function_call","name":"request_user_input_async","call_id":"q"}),
+            Phase::Question,
+        ),
+        (
+            json!({"type":"function_call_output","call_id":"q"}),
+            Phase::Question,
+        ),
+        (json!({"type":"message","role":"user"}), Phase::Working),
+    ] {
+        dir.write("a", &format!("{}\n", json!({"payload":payload})));
+        scanner.scan(&dir.0).unwrap();
+        assert_eq!(scanner.sessions()[0].phase, phase);
+    }
+}

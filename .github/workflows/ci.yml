@@ -54,6 +54,7 @@ jobs:
           node --check src/app.js
           node --check src/drawer.js
           node --check src/settings.js
+          node --test collector/tests/tui.mjs
 
       - name: Check Rust formatting
         run: cargo fmt --check

@@ -40,6 +40,10 @@ pub fn capabilities(provider: ProviderId) -> ProviderCapabilities {
         ProviderId::ClaudeCode => claude::capabilities(),
         ProviderId::Cursor => cursor::capabilities(),
         ProviderId::Codex => codex::capabilities(),
+        ProviderId::OpenCode => ProviderCapabilities {
+            defer: false,
+            ..codex::capabilities()
+        },
     }
 }
 
@@ -48,6 +52,7 @@ pub fn all_provider_capabilities() -> Vec<ProviderCapabilityView> {
         ProviderId::ClaudeCode,
         ProviderId::Cursor,
         ProviderId::Codex,
+        ProviderId::OpenCode,
     ]
     .into_iter()
     .map(|provider| ProviderCapabilityView {
