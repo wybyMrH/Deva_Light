@@ -1,3 +1,4 @@
+import { icon } from "./icons.js";
 import { watchAgents } from "./hover.js";
 import {
   createDrawer,
@@ -729,7 +730,8 @@ function showMenu(x, y, items) {
   for (const [label, action, className] of [["关闭", hideMenu, "menu-close"], ...items]) {
     const item = document.createElement("button");
     item.type = "button";
-    item.textContent = label;
+    item.append(icon(label),label);
+    if (label === "退出" || label === "移除") item.classList.add("destructive");
     if (className) {
       item.classList.add(className);
     }

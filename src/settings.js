@@ -216,8 +216,8 @@ function switchPanel(panelId) {
     void refreshDiagnostics();
   }
 
+  if (panelId === "wsl") void refreshCollectors();
   if (panelId === "remote") {
-    void refreshCollectors();
     void loadSshSetupGuide();
     void refreshSshDiscovery();
   }
@@ -1347,66 +1347,91 @@ function setUpdateStatus(message, ok) {
 const collectorResult = document.getElementById("collector-result");
 let configuringCollector = false;
 
+function line(label, value, className = "collector-line") {
+  const row = document.createElement("div");
+  row.className = className;
+  const name = document.createElement("span");
+  const detail = document.createElement("span");
+  name.textContent = label;
+  detail.textContent = value;
+  row.append(name, detail);
+  return row;
+}
+
+function collectorDetails(title) {
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = title;
+  details.append(summary);
+  return details;
+}
+
+function collectorSection(entry) {
+  const section = document.createElement("section");
+  section.className = "collector-entry";
+  const mode = { collector: "已连接", fallback: "UNC 备用监听", offline: "失联", starting: "连接中" };
+  const heading = line(entry.distro, mode[entry.mode], "collector-heading");
+  heading.dataset.mode = entry.mode;
+  const diagnostics = collectorDetails("运行诊断");
+  const management = collectorDetails("组件管理");
+  diagnostics.append(
+    line("解析异常", entry.errors), line("重新连接", entry.reconnects),
+    line("最近同步", entry.last ? new Date(entry.last).toLocaleTimeString() : "等待同步"),
+  );
+  for (const record of [...entry.recent].reverse()) {
+    const [at, tool, state] = record.split(" ");
+    diagnostics.append(line(tool + " · " + state, new Date(Number(at)).toLocaleTimeString()));
+  }
+  const actions = document.createElement("div");
+  for (const [action, text] of [["install", "安装 / 修复"], ["rollback", "回滚"], ["remove", "卸载组件"]]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    button.className = action === "install" ? "primary" : action === "remove" ? "danger" : "";
+    button.disabled = entry.mode === "offline";
+    button.onclick = async () => {
+      if (configuringCollector) return;
+      configuringCollector = true;
+      collectorResult.textContent = "正在配置 " + entry.distro;
+      try {
+        await invoke("configure_collector", { distro: entry.distro, action });
+        collectorResult.textContent = text + "成功。状态将在数秒内更新，请重新加载 OpenCode。";
+      } catch (error) {
+        collectorResult.textContent = String(error);
+      } finally {
+        configuringCollector = false;
+        void refreshCollectors();
+      }
+    };
+    (action === "install" ? actions : management).appendChild(button);
+  }
+  section.append(heading,
+    line("OpenCode", entry.clients ? entry.clients + " 个终端" : "暂无连接"),
+    line("Codex", entry.codex ? "监听中" : "未连接"), actions, diagnostics, management);
+  return section;
+}
+
 async function refreshCollectors() {
   if (!invoke || configuringCollector) return;
   try {
     const entries = await invoke("collector_health");
-    if (!entries || configuringCollector) return;
+    if (!Array.isArray(entries) || configuringCollector) return;
+    document.querySelector('[data-panel="wsl"]').hidden = false;
     document.getElementById("collector-card").hidden = false;
     const list = document.getElementById("collector-list");
-    list.replaceChildren();
-    if (!entries.length) list.textContent = "没有运行中的 WSL 发行版。启动 WSL 后会自动检测。";
-    for (const entry of entries) {
-      const section = document.createElement("div");
-      section.className = "collector-entry";
-      const label = document.createElement("strong");
-      const mode = { collector: "已连接", fallback: "UNC 备用监听", offline: "失联", starting: "连接中" };
-      label.textContent = entry.distro + " · " + mode[entry.mode];
-      const detail = document.createElement("small");
-      detail.textContent = [
-        entry.codex ? "Codex 监听中" : "未连接 Codex",
-        "OpenCode 终端 " + entry.clients, "解析异常 " + entry.errors,
-        "重连 " + entry.reconnects,
-        entry.last ? "更新于 " + new Date(entry.last).toLocaleTimeString() : "",
-      ].join(" · ");
-      section.append(label, detail);
-      const actions = document.createElement("div");
-      for (const [action, text] of [["install", "安装 / 修复"], ["rollback", "回滚"], ["remove", "卸载组件"]]) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = text;
-        button.disabled = entry.mode === "offline";
-        button.onclick = async () => {
-          if (configuringCollector) return;
-          configuringCollector = true;
-          collectorResult.textContent = "正在配置 " + entry.distro;
-          try {
-            await invoke("configure_collector", { distro: entry.distro, action });
-            collectorResult.textContent = text + "成功。状态将在数秒内更新，请重新加载 OpenCode。";
-          } catch (error) {
-            collectorResult.textContent = String(error);
-          } finally {
-            configuringCollector = false;
-            void refreshCollectors();
-          }
-        };
-        actions.appendChild(button);
-      }
-      section.appendChild(actions);
-      if (entry.recent.length) {
-        const recent = document.createElement("small");
-        recent.textContent = entry.recent.slice(-3).map(line => {
-          const [at, tool, state] = line.split(" ");
-          return new Date(Number(at)).toLocaleTimeString() + " " + tool + " " + state;
-        }).join(" · ");
-        section.appendChild(recent);
-      }
-      list.appendChild(section);
-    }
+    entries.sort((a,b) => a.distro.localeCompare(b.distro));
+    const key = JSON.stringify(entries);
+    if (list.signature === key || list.querySelector("button:active")) return;
+    list.signature = key;
+    const expanded = [...list.querySelectorAll("details")].map(d=>d.open);
+    list.replaceChildren(...entries.map(collectorSection));
+    list.querySelectorAll("details").forEach((d,i)=>{ d.open = !!expanded[i]; });
+    if (!entries.length) list.textContent = "启动 WSL 后，这里会自动显示正在运行的发行版。";
   } catch (error) {
     collectorResult.textContent = String(error);
   }
 }
+void refreshCollectors();
 
 document.getElementById("collector-refresh").onclick = refreshCollectors;
 document.getElementById("collector-copy").onclick = async () => {
@@ -1420,5 +1445,9 @@ document.getElementById("collector-copy").onclick = async () => {
   }
 };
 setInterval(() => {
-  if (!document.hidden && activePanel === "remote") void refreshCollectors();
+  if (!document.hidden && activePanel === "wsl") void refreshCollectors();
 }, 4000);
+
+import("./icons.js").then(({icon})=>{
+  for (const item of document.querySelectorAll(".nav-item")) item.prepend(icon(item.dataset.panel));
+});

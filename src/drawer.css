@@ -1,173 +1,40 @@
-/**
- * Session Drawer Styles
- */
-
-#drawer {
-  flex-shrink: 0;
-  align-self: flex-start;
-}
-
+#drawer { flex-shrink:0; align-self:flex-start; }
 .session-drawer {
-  position: relative;
-  width: 260px;
-  min-width: 260px;
-  max-height: 320px;
-  background: rgba(30, 30, 30, 0.95);
-  border-radius: 0 8px 8px 0;
-  box-shadow: 4px 0 12px rgba(0, 0, 0, 0.3);
-  overflow: hidden;
-  font-size: 12px;
-  color: #e0e0e0;
-  z-index: 100;
+  width:260px; max-height:320px; overflow:hidden; background:var(--paper);
+  color:var(--ink); font-size:13px; border-radius:12px; border:1px solid var(--line);
+  box-shadow:0 4px 12px #19372b18; animation:drawer-in .18s ease-out;
 }
-
-.drawer-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 14px;
-  background: rgba(50, 50, 50, 0.9);
-  border-bottom: 1px solid rgba(80, 80, 80, 0.5);
-}
-
-.drawer-title {
-  font-weight: 600;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.drawer-close {
-  background: none;
-  border: none;
-  color: #888;
-  font-size: 16px;
-  cursor: pointer;
-  padding: 0;
-  line-height: 1;
-}
-
-.drawer-close:hover {
-  color: #fff;
-}
-
-.drawer-content {
-  padding: 6px 12px 10px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  max-height: 270px;
-}
-
-/* Session Row */
-.session-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 4px;
-  cursor: default;
-  transition: background 0.15s;
-}
-
-.session-row:hover {
-  background: rgba(60, 60, 60, 0.5);
-}
-
-.session-row.is-actionable {
-  cursor: pointer;
-}
-
-.session-row.is-actionable:hover {
-  background: rgba(70, 70, 70, 0.7);
-}
-
-.session-row.has-pending-action {
-  align-items: flex-start;
-}
-
-/* Status Indicator */
-.session-status {
-  font-size: 14px;
-  line-height: 1;
-}
-
-.status-working {
-  color: #30d958;
-}
-
-.status-waiting {
-  color: #ff9f0a;
-}
-
-.status-error {
-  color: #ff6b6b;
-  font-weight: 800;
-}
-
-.status-done {
-  color: #ff3b30;
-}
-
-.status-idle {
-  color: #666;
-}
-
-/* Session Info */
-.session-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.session-name {
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.session-tool {
-  font-size: 10px;
-  color: #888;
-}
-
-.pending-action-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 2px;
-  min-width: 0;
-}
-
-.pending-action-title {
-  color: #d8d8d8;
-  font-size: 10px;
-  line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pending-action-decisions {
-  color: #ffb347;
-  font-size: 10px;
-  line-height: 1.3;
-}
+@keyframes drawer-in {from {opacity:0;transform:translateX(-5px)}}
+.drawer-header {display:flex;align-items:center;justify-content:space-between;padding:10px 12px 10px 16px;border-bottom:1px solid var(--line)}
+.drawer-title {font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drawer-close {background:none;border:0;color:var(--muted);cursor:pointer;font-size:18px;line-height:24px;width:24px;border-radius:6px}
+.drawer-content {padding:6px;overflow:auto;max-height:270px;scrollbar-width:thin}
+.session-row {display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;transition:background .15s}
+.drawer-close:hover,.session-row:hover {background:var(--wash)}
+.session-row.is-actionable,.project-row {cursor:pointer}
+.session-status {width:8px;height:8px;flex:none;border-radius:50%;background:#a8b9b3}
+.session-status.status-working {background:#30ad77}
+.session-status.status-waiting {background:#dfa130}
+.session-status.status-error {background:#cf4242}
+.session-status.status-done {background:#e1847f}
+.session-info {display:grid;gap:3px;min-width:0}
+.session-name,.session-tool {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.session-name {font-weight:600}
+.session-tool {font-size:12px;color:var(--muted)}
 
 /* Badge for session count */
 .session-badge {
   position: absolute;
-  top: -4px;
+  top: 0;
   right: -4px;
   min-width: 18px;
   height: 18px;
   padding: 0 4px;
-  background: #ff9f0a;
+  background: #d7f4e9;
   border-radius: 9px;
   font-size: 10px;
   font-weight: 600;
-  color: #fff;
+  color: #174e40;
   display: flex;
   align-items: center;
   justify-content: center;

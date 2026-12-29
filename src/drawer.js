@@ -54,6 +54,9 @@ export function updateDrawer(drawerRoot, sessions, projectLabel = "") {
     title.textContent = projectLabel ? `${projectLabel} · 会话` : "会话列表";
   }
 
+  const signature = JSON.stringify(sessions);
+  if (content.signature === signature) return;
+  content.signature = signature;
   content.replaceChildren();
 
   const sorted = [...sessions].sort((a, b) => {
@@ -84,46 +87,29 @@ function createSessionRow(session) {
 
   const indicator = document.createElement("div");
   indicator.className = `session-status status-${session.status.toLowerCase()}`;
-  indicator.textContent = statusIcon(session.status);
+
 
   const info = document.createElement("div");
   info.className = "session-info";
 
   const name = document.createElement("span");
   name.className = "session-name";
-  name.textContent = session.task_name || shortenSessionId(session.session_id);
-
-  const tool = document.createElement("span");
-  tool.className = "session-tool";
-  const origin = session.monitor_origin || session.monitorOrigin;
-  const originLabel = origin ? `${formatOrigin(origin)} · ` : "";
-  const errorMessage = session.error_message || session.errorMessage;
+  const obs = session.observation;
   const pendingAction = session.pending_action || session.pendingAction;
-  tool.textContent =
-    session.status === "Error" && errorMessage
-      ? `${originLabel}${formatToolLabel(session.tool)} · ${errorMessage}`
-      : session.status === "Waiting" && pendingAction?.title
-        ? `${originLabel}${formatToolLabel(session.tool)} · ${pendingAction.title}`
-      : `${originLabel}${formatToolLabel(session.tool)}`;
-  if (errorMessage) {
-    tool.title = errorMessage;
-  }
-
-  info.append(name, tool);
-  if (session.observation) {
-    const { at, source, disconnected, interrupted } = session.observation;
-    const detail = document.createElement("span");
-    detail.className = "session-tool";
-    const state = disconnected ? "失联 · " : interrupted ? "已停止 · " : "";
-    detail.textContent = state + source + " · " + new Date(at).toLocaleTimeString();
-    info.appendChild(detail);
-    if (disconnected) indicator.textContent = "○";
-  }
-
-  if (pendingAction) {
-    row.classList.add("has-pending-action");
-    info.appendChild(createPendingActionMeta(pendingAction));
-  }
+  const error = session.error_message || session.errorMessage;
+  const labels = { Working:"正在工作", Waiting:"等待操作", Done:"已完成", Idle:"空闲", Error:"任务失败" };
+  const detail = document.createElement("span");
+  detail.className = "session-tool";
+  const title = formatToolLabel(session.tool);
+  name.textContent = title;
+  if (session.task_name) name.textContent += " · " + session.task_name;
+  detail.textContent = obs?.disconnected ? "连接中断" : obs?.interrupted ? "已停止" :
+    pendingAction?.title || error || labels[session.status] || "";
+  row.title = [title,formatOrigin(session.monitor_origin),shortenSessionId(session.session_id),
+    obs?.source,obs && new Date(obs.at).toLocaleTimeString(),error,
+    pendingAction?.decisions?.map(formatDecisionLabel).join(" / ")].filter(Boolean).join(" · ");
+  if (obs?.disconnected) indicator.className = "session-status status-idle";
+  info.append(name,detail);
 
   if (isConfirmableStatus(session.status) && !pendingAction) {
     row.classList.add("is-actionable");
@@ -139,27 +125,6 @@ function createSessionRow(session) {
 
   row.append(indicator, info);
   return row;
-}
-
-function createPendingActionMeta(pendingAction) {
-  const meta = document.createElement("div");
-  meta.className = "pending-action-meta";
-
-  const title = document.createElement("span");
-  title.className = "pending-action-title";
-  title.textContent = pendingAction.title || "等待处理";
-
-  const decisions = Array.isArray(pendingAction.decisions)
-    ? pendingAction.decisions.map(formatDecisionLabel).filter(Boolean)
-    : [];
-  const decisionText = document.createElement("span");
-  decisionText.className = "pending-action-decisions";
-  decisionText.textContent = decisions.length
-    ? decisions.join(" / ")
-    : formatPendingKind(pendingAction.kind);
-
-  meta.append(title, decisionText);
-  return meta;
 }
 
 function formatDecisionLabel(decision) {
@@ -178,23 +143,6 @@ function formatDecisionLabel(decision) {
       return "稍后处理";
     default:
       return "";
-  }
-}
-
-function formatPendingKind(kind) {
-  switch (kind) {
-    case "ShellExecution":
-      return "Shell 等待";
-    case "McpExecution":
-      return "MCP 等待";
-    case "FileRead":
-      return "文件读取等待";
-    case "UserQuestion":
-      return "问题等待";
-    case "StaleSession":
-      return "长时间无更新";
-    default:
-      return "权限等待";
   }
 }
 
@@ -233,26 +181,6 @@ function shortenSessionId(sessionId) {
 }
 
 /**
- * Get status icon for display
- */
-function statusIcon(status) {
-  switch (status) {
-    case "Error":
-      return "!";
-    case "Working":
-      return "🟢";
-    case "Waiting":
-      return "🟡";
-    case "Done":
-      return "🔴";
-    case "Idle":
-      return "⚫";
-    default:
-      return "⚪";
-  }
-}
-
-/**
  * Show drawer for a specific project
  */
 export function updateProjectDrawer(drawerRoot, projects) {
@@ -266,6 +194,7 @@ export function updateProjectDrawer(drawerRoot, projects) {
     title.textContent = `项目列表 (${projects.length})`;
   }
 
+  content.signature = null;
   content.replaceChildren();
 
   const sorted = [...projects].sort((a, b) => {
@@ -290,7 +219,7 @@ function createProjectRow(project) {
 
   const indicator = document.createElement("div");
   indicator.className = `session-status status-${project.status.toLowerCase()}`;
-  indicator.textContent = statusIcon(project.status);
+  indicator.title = project.status;
 
   const info = document.createElement("div");
   info.className = "session-info";

@@ -6,7 +6,7 @@
 
 :root {
   color-scheme: dark;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family:var(--ui-font);
   background: transparent;
   --hit-test-bg: transparent;
 }
@@ -107,7 +107,7 @@ body {
   gap: 6px;
   padding: 14px 8px 16px;
   border-radius: 8px;
-  background: linear-gradient(180deg, #23272e, #111418);
+  background:linear-gradient(#31403f,#192524);
   box-shadow:
     0 6px 14px rgba(0, 0, 0, 0.32),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -313,7 +313,7 @@ body {
 
 .lamp.green.on {
   background: radial-gradient(circle at 34% 30%, #bbf7d0, #22c55e 45%, #14532d);
-  box-shadow: 0 0 22px rgba(34, 197, 94, 0.82);
+  box-shadow: 0 0 14px rgba(34, 197, 94, 0.52);
   opacity: 1;
 }
 
@@ -353,43 +353,15 @@ body {
   cursor: grabbing;
 }
 
-.menu {
-  position: fixed;
-  min-width: 136px;
-  padding: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 7px;
-  background: rgba(24, 28, 35, 0.96);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.46);
-  backdrop-filter: blur(10px);
-  z-index: 20;
-}
-
-.menu button {
-  width: 100%;
-  height: 24px;
-  display: block;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 5px;
-  color: #e5e7eb;
-  background: transparent;
-  font: inherit;
-  font-size: 11px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.menu button:hover {
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.menu button.menu-close {
-  margin-bottom: 3px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 5px 5px 3px 3px;
-  color: rgba(229, 231, 235, 0.72);
-}
+.menu { position:fixed; min-width:146px; padding:6px; border:1px solid var(--line); border-radius:12px;
+ background:var(--paper); box-shadow:0 5px 14px #183b3021; z-index:20; animation:menu-in .16s ease-out }
+@keyframes menu-in {from{opacity:0; transform:translateY(-4px)}}
+.menu button {width:100%;height:32px;display:flex;align-items:center;gap:10px;padding:0 10px;border:none;border-radius:7px;
+ color:var(--ink);background:none;font:13px var(--ui-font);cursor:pointer}
+.menu button:hover {background:var(--wash)}
+.menu button.menu-close {color:var(--muted);margin-bottom:4px}
+.menu button.destructive {color:#b74a43;margin-top:4px}
+.menu button.destructive:hover {background:#fff1ef}
 
 @keyframes waiting-glow {
   0%,

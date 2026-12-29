@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Deva Light 设置</title>
+    <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="settings.css" />
   </head>
   <body>
@@ -18,6 +19,7 @@
         </div>
         <nav class="nav" aria-label="设置分类">
           <button type="button" class="nav-item active" data-panel="general">常规</button>
+          <button type="button" class="nav-item" data-panel="wsl" hidden>WSL 监控</button>
           <button type="button" class="nav-item" data-panel="remote">远程连接</button>
           <button type="button" class="nav-item" data-panel="monitor">Codex 监控</button>
           <button type="button" class="nav-item" data-panel="integration">Claude 集成</button>
@@ -89,11 +91,9 @@
             </article>
           </section>
 
-          <!-- 远程连接 -->
-          <section class="panel" id="panel-remote" data-title="远程连接" data-desc="WSL / Ubuntu / SSH 远程监控">
+          <section class="panel" id="panel-wsl" data-title="WSL 监控" data-desc="管理 Windows 与 Linux 开发环境的连接">
             <article class="card" id="collector-card" hidden>
-              <h2>WSL 监控</h2>
-              <p class="card-intro">OpenCode 2.x 终端和 VS Code Remote WSL 中的 Codex。安装后在 OpenCode 执行 /reload 或重启终端。</p>
+              <p class="card-intro">安装或更新后，在 OpenCode 里执行 <code>/reload</code>。VS Code Remote WSL 中的 Codex 会自动接入。</p>
               <div id="collector-list" aria-live="polite"></div>
               <div class="actions">
                 <button type="button" id="collector-refresh">重新检测</button>
@@ -101,6 +101,10 @@
               </div>
               <output id="collector-result"></output>
             </article>
+          </section>
+
+          <!-- 远程连接 -->
+          <section class="panel" id="panel-remote" data-title="远程连接" data-desc="WSL / Ubuntu / SSH 远程监控">
             <article class="card">
               <h2>Hook 转发</h2>
               <p class="card-intro">Claude Code 在 WSL 或远程 Ubuntu 上运行时，需将事件转发到本机 GUI。</p>

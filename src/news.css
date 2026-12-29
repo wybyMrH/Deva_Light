@@ -1,11 +1,11 @@
 :root {
-  --bg: #f4f5f7;
+  --bg: var(--mist);
   --card: #ffffff;
-  --border: #e4e6ea;
-  --text: #1f2329;
-  --muted: #8a9099;
-  --accent: #2563eb;
-  --accent-soft: #eef4ff;
+  --border: var(--line);
+  --text: var(--ink);
+
+  --accent: var(--mint);
+  --accent-soft: var(--wash);
   --star: #f59e0b;
   --danger: #dc2626;
 }
@@ -19,7 +19,7 @@ body {
   margin: 0;
   padding: 0;
   height: 100%;
-  font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-family: var(--ui-font);
   background: var(--bg);
   color: var(--text);
   font-size: 13px;
@@ -79,7 +79,7 @@ button {
 }
 
 button:hover {
-  background: #eceef1;
+  background: var(--wash);
 }
 
 .category-tabs {
