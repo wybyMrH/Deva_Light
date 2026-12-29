@@ -1,0 +1,10 @@
+:root {
+  --mist:#f3f7f6; --paper:#fcfefd; --ink:#243832; --muted:#60736d;
+  --mint:#267a68; --line:#dfe9e5; --wash:#e2f2ec;
+  --ui-font:"Segoe UI Variable","Segoe UI","Microsoft YaHei UI",sans-serif;
+  font-family:var(--ui-font);
+}
+:focus-visible { outline:2px solid var(--mint); outline-offset:2px; }
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation-duration:.01ms!important; transition-duration:.01ms!important; }
+}

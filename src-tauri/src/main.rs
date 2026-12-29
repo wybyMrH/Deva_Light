@@ -58,6 +58,7 @@ fn main() {
             ipc::confirm_session,
             ipc::remove_light,
             ipc::get_lights,
+            ipc::position_agents,
             ipc::refresh_lights,
             ipc::get_diagnostics,
             ipc::open_project,
@@ -113,6 +114,13 @@ fn main() {
                 app.handle().exit(0);
                 return Ok(());
             }
+
+            #[cfg(windows)]
+            tauri::WebviewWindowBuilder::new(app, "agents", tauri::WebviewUrl::App("agents.html".into()))
+                .title("Deva Light · 子代理").inner_size(184.0, 60.0)
+                .visible(false).focused(false).focusable(false)
+                .resizable(false).decorations(false).transparent(true).shadow(false)
+                .skip_taskbar(true).always_on_top(true).build()?;
 
             // Setup system tray
             setup_tray(app.handle())?;

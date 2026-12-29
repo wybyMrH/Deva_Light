@@ -1032,3 +1032,45 @@ pub async fn configure_collector(
         Err("仅支持 Windows 桌面端".into())
     }
 }
+
+/// Anchor the flyout in physical screen coordinates without moving the main lamp.
+#[tauri::command]
+pub fn position_agents(
+    app: AppHandle,
+    x: f64,
+    top: f64,
+    bottom: f64,
+    width: f64,
+    height: f64,
+) -> Result<bool, String> {
+    let main = app.get_webview_window("main").ok_or("main unavailable")?;
+    let panel = app
+        .get_webview_window("agents")
+        .ok_or("panel unavailable")?;
+    let monitor = main
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or("no monitor")?;
+    let area = monitor.work_area();
+    let pos = main.inner_position().map_err(|e| e.to_string())?;
+    let scale = main.scale_factor().map_err(|e| e.to_string())?;
+    let px = |v: f64| (v * scale).round() as i32;
+    let w = px(width.clamp(184., 224.)).min(area.size.width as i32);
+    let h = px(height.clamp(66., 260.)).min(area.size.height as i32);
+    let left = (pos.x + px(x) - w / 2).clamp(
+        area.position.x,
+        area.position.x + area.size.width as i32 - w,
+    );
+    let below = pos.y + px(bottom);
+    let edge = area.position.y + area.size.height as i32;
+    let above = below + h > edge && pos.y + px(top) - area.position.y > edge - below;
+    let y = if above { pos.y + px(top) - h } else { below }.clamp(area.position.y, edge - h);
+    panel
+        .set_position(PhysicalPosition::new(left, y))
+        .map_err(|e| e.to_string())?;
+    panel
+        .set_size(tauri::PhysicalSize::new(w as u32, h as u32))
+        .map_err(|e| e.to_string())?;
+    panel.show().map_err(|e| e.to_string())?;
+    Ok(above)
+}

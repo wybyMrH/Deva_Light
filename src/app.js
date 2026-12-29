@@ -1,3 +1,4 @@
+import { watchAgents } from "./hover.js";
 import {
   createDrawer,
   updateProjectDrawer,
@@ -34,6 +35,7 @@ const DRAG_THRESHOLD_PX = 5;
 const container = document.getElementById("lights-container");
 const menu = document.getElementById("menu");
 const drawer = document.getElementById("drawer");
+const hover = watchAgents(container, () => !menu.hidden || !drawer.hidden || isDragging);
 const appHandle = createAppHandle();
 container.appendChild(appHandle);
 
@@ -284,6 +286,7 @@ function render() {
     );
   }
 
+  hover.sync();
   if (isDrawerOpen() && getDrawerMode() === "sessions") {
     const drawerProjectId = getCurrentDrawerProjectId();
     const drawerLight = lights.find(
@@ -291,7 +294,7 @@ function render() {
     );
     if (
       drawerLight &&
-      ((drawerLight.sessions?.length || 0) > 1 ||
+      (drawerLight.sessions?.[0]?.observation || (drawerLight.sessions?.length || 0) > 1 ||
         hasPendingAction(drawerLight.sessions || []))
     ) {
       updateDrawer(
@@ -506,11 +509,13 @@ function createLightElement({ label, status, title, standby = false }) {
   return root;
 }
 
+function sessionsWithAgents(light) { return light.sessions?.some(s => s.subagents?.length); }
+
 function updateProjectLight(root, lightState) {
   root.lightState = lightState;
   root.dataset.projectId = lightState.project_id;
   root.dataset.status = lightState.status;
-  root.title = tooltipFor(lightState);
+  root.title = sessionsWithAgents(lightState) ? "" : tooltipFor(lightState);
   root.classList.remove("status-error", "status-waiting", "status-working", "status-done", "status-idle");
   root.classList.add(`status-${String(lightState.status || "Idle").toLowerCase()}`);
 
@@ -526,7 +531,7 @@ function updateProjectLight(root, lightState) {
   if (label) {
     const projectName = lightState.project_label || "unknown";
     label.textContent = projectName;
-    label.title = projectName;
+    label.title = sessionsWithAgents(lightState) ? "" : projectName;
   }
 
   // Update session badge
@@ -611,6 +616,9 @@ function updateSessionChips(root, sessions) {
   const container = root.querySelector(".session-chips");
   if (!container) return;
 
+  const signature = JSON.stringify([displayMode, sessions.map(s => [s.session_id, s.tool, s.status, s.task_name, !!s.pending_action, !!s.subagents?.length])]);
+  if (signature === container.chipSignature) return;
+  container.chipSignature = signature;
   container.replaceChildren();
   if (root.classList.contains("traffic-light--app") || sessions.length <= 1) {
     container.hidden = true;
@@ -627,7 +635,7 @@ function updateSessionChips(root, sessions) {
     const meta = toolMeta(session.tool);
     chip.className = `tool-chip ${meta.chipClass} status-${String(session.status).toLowerCase()}`;
     chip.dataset.sessionId = session.session_id;
-    chip.title = `${meta.label} · ${session.status} · ${session.task_name || session.session_id}`;
+    chip.title = session.subagents?.length ? "" : `${meta.label} · ${session.status} · ${session.task_name || session.session_id}`;
     chip.textContent = meta.shortLabel;
 
     if (isInteractive) {
@@ -715,6 +723,7 @@ function lightErrorMessage(lightState) {
 }
 
 function showMenu(x, y, items) {
+  hover.close();
   menu.replaceChildren();
 
   for (const [label, action, className] of [["关闭", hideMenu, "menu-close"], ...items]) {
