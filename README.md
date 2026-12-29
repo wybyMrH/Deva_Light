@@ -18,9 +18,11 @@
 
 ### Windows 监控 WSL 中的 OpenCode 和 VS Code Codex
 
-1. 启动开发用的 WSL 发行版和 Windows 版 Deva Light，进入 **设置 → 远程连接 → WSL 监控**。
+1. 启动开发用的 WSL 发行版和 Windows 版 Deva Light，进入 **设置 → WSL 监控**。
 2. 在对应发行版下点击 **安装 / 修复**，等待状态变为「已连接」。已有 OpenCode 终端执行 `/reload` 或重启，确认终端计数增加。
 3. 在 VS Code Remote WSL 的 Codex 插件中开始任务。点击灯组查看每个会话的数据来源、最近活动时间和等待原因。黄灯需要回到原工具处理。
+
+悬停项目灯可查看正在工作的子代理，悬停会话标记只显示该会话的子代理。列表最多显示六行，滚动查看其余名称。子代理结束后静默移除，主会话灯色和通知独立判断。已试用较早的 v0.3.0 便携包时，请重新点击安装 / 修复并在 OpenCode 执行 `/reload`。
 
 Windows 管理采集器的启动与断线重连，无需手动启动服务或开放端口。OpenCode 2.x 插件使用 WSL 默认用户的 `~/.config/opencode/cli.json`，仅汇报终端当前选中的会话。安装器要求标准 JSON，遇到符号链接或无法解析的配置会停止。插件和程序安装在 `~/.local/share/deva-light`，可在同一面板回滚到上一次安装的版本或卸载组件。卸载后重新加载 OpenCode。
 
