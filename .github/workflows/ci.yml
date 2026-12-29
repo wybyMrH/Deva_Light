@@ -54,7 +54,9 @@ jobs:
           node --check src/app.js
           node --check src/drawer.js
           node --check src/settings.js
-          node --test collector/tests/tui.mjs
+          node --check src/agents.js
+          node --check src/icons.js
+          node --test collector/tests/*.mjs
 
       - name: Check Rust formatting
         run: cargo fmt --check
@@ -67,3 +69,28 @@ jobs:
 
       - name: Build hook release binary
         run: cargo build -p deva-light-hook --release --locked
+
+      - name: Build standalone WSL collector
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked -p deva-collector --target x86_64-unknown-linux-musl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-collector
+          path: target/x86_64-unknown-linux-musl/release/deva-collector
+
+  windows:
+    runs-on: windows-latest
+    needs: checks
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-collector
+          path: target/release
+      - run: cargo build --release --locked -p deva-light-hook
+      - run: cargo check --locked -p deva-light --all-targets
