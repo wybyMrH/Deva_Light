@@ -37,3 +37,17 @@ test("OpenCode 2.x priority and task states", () => {
   ctx.ui.router.current = () => ({ type: "home" });
   assert.equal(sample(ctx), null);
 });
+test("selecting a nested agent keeps the parent, excludes idle and unrelated threads", () => {
+  const root = { time: { busy: 3, idle: 1 }, location: { directory: "/work" } };
+  const rows = { root, child: { parentID: "root", agent: "explore" },
+    nested: { parentID: "child", agent: "review" }, idle: {parentID:"root"}, fork: {} };
+  const api = { get: id => rows[id], family: () => [...Object.keys(rows),"child"],
+    root: () => "root", status: id => id === "idle" ? "idle" : "running",
+    form: {list: () => []}, permission: {list: () => []} };
+  const ctx = {ui:{router:{current:()=>({type:"session",sessionID:"nested"})}},data:{session:api}};
+  const result = sample(ctx);
+  assert.equal(result.id,"root");
+  assert.deepEqual(result.subagents.map(c=>c.name),["explore","review"]);
+  root.time.idle = 5;
+  assert.equal(sample(ctx).subagents,undefined);
+});

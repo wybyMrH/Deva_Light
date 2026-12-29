@@ -90,6 +90,7 @@ impl StateAggregator {
                 process_id: None,
                 last_hook_at: None,
                 observation: None,
+                subagents: vec![],
             });
             light.last_event_at = Instant::now();
             light.aggregate_status();
@@ -211,6 +212,7 @@ impl StateAggregator {
                     monitor_origin: Some(MonitorOrigin::Wsl),
                     process_id: None,
                     last_hook_at: None,
+                    subagents: event.subagents.clone(),
                     observation: Some(Observation {
                         at: event.at,
                         source,

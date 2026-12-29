@@ -12,6 +12,7 @@ fn project_merges_tools_but_not_distros_and_handles_reconnect() {
         phase: Phase::Working,
         tool: None,
         quiet: false,
+        subagents: vec![],
     };
     let mut f = Snapshot {
         version: 1,

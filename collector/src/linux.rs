@@ -154,7 +154,7 @@ pub fn run() -> io::Result<()> {
         while let Ok((stream, _)) = listener.accept() {
             stream.set_read_timeout(Some(Duration::from_millis(100)))?;
             let mut line = String::new();
-            if io::BufReader::new(stream.take(16384))
+            if io::BufReader::new(stream.take(262144))
                 .read_line(&mut line)
                 .is_ok()
             {

@@ -47,6 +47,7 @@ fn test_light_state_aggregation() {
         process_id: None,
         last_hook_at: None,
         observation: None,
+        subagents: vec![],
     });
     light.aggregate_status();
     assert_eq!(light.status, Status::Working);
@@ -64,6 +65,7 @@ fn test_light_state_aggregation() {
         process_id: None,
         last_hook_at: None,
         observation: None,
+        subagents: vec![],
     });
     light.aggregate_status();
     assert_eq!(light.status, Status::Waiting);
@@ -81,6 +83,7 @@ fn test_light_state_aggregation() {
         process_id: None,
         last_hook_at: None,
         observation: None,
+        subagents: vec![],
     });
     light.aggregate_status();
     assert_eq!(light.status, Status::Waiting);
@@ -109,6 +112,7 @@ fn cursor_idle_session_keeps_light_visible() {
         process_id: None,
         last_hook_at: None,
         observation: None,
+        subagents: vec![],
     });
 
     assert!(light.is_active());

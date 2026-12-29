@@ -145,3 +145,36 @@ fn async_acknowledgement_does_not_answer_question() {
         assert_eq!(scanner.sessions()[0].phase, phase);
     }
 }
+
+#[test]
+fn subagents_are_scoped_deduplicated_and_silent() {
+    let d = Fixture::new("children");
+    let mut scanner = Scanner::default();
+    d.write("a", META);
+    d.write("a", &event(1, "task_started", "one"));
+    d.write("a",&format!("{}\n",json!({"timestamp":"2026-01-01T00:00:02Z","payload":{"type":"collab_agent_spawn_end","new_thread_id":"child","new_agent_nickname":"Atlas","prompt":"PRIVATE"}})));
+    for (id, parent, t) in [
+        ("child", "same", 3),
+        ("nested", "child", 4),
+        ("orphan", "missing", 5),
+    ] {
+        d.write(id,&format!("{}\n{}",json!({"type":"session_meta","payload":{"id":id,"cwd":"/work","source":{"subagent":{"thread_spawn":{"parent_thread_id":parent,"agent_role":"explorer"}}}}}),event(t,"task_started",id)));
+    }
+    scanner.scan(&d.0).unwrap();
+    let list = scanner.sessions();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].subagents.len(), 2);
+    assert_eq!(list[0].subagents[0].name, "Atlas");
+    assert!(!serde_json::to_string(&list).unwrap().contains("PRIVATE"));
+    d.write("nested", &event(6, "turn_aborted", "nested"));
+    scanner.scan(&d.0).unwrap();
+    assert_eq!(scanner.sessions()[0].subagents.len(), 1);
+    d.write("a",&format!("{}\n",json!({"timestamp":"2026-01-01T00:00:07Z","payload":{"type":"sub_agent_activity","agent_thread_id":"child","kind":"completed"}})));
+    scanner.scan(&d.0).unwrap();
+    assert_eq!(scanner.sessions()[0].phase, Phase::Working);
+    assert!(scanner.sessions()[0].subagents.is_empty());
+    d.write("a", &event(8, "task_complete", "one"));
+    d.write("a", &event(9, "task_started", "next"));
+    scanner.scan(&d.0).unwrap();
+    assert!(scanner.sessions()[0].subagents.is_empty());
+}

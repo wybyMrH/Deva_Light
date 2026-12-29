@@ -74,6 +74,8 @@ pub struct SessionRef {
     pub last_hook_at: Option<Instant>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub observation: Option<Observation>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<deva_collector::SubagentRef>,
 }
 
 #[derive(Debug, Clone, Serialize)]

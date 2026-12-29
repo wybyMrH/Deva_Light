@@ -1,4 +1,6 @@
 //! Metadata-only snapshots shared by the Linux collector and Windows fallback.
+mod children;
+pub use children::SubagentRef;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -40,6 +42,8 @@ pub struct Session {
     pub tool: Option<String>,
     #[serde(default)]
     pub quiet: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<SubagentRef>,
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Snapshot {
@@ -63,6 +67,7 @@ struct Cursor {
 }
 #[derive(Default)]
 pub struct Scanner {
+    children: children::Children,
     files: HashMap<PathBuf, Cursor>,
     latest: HashMap<String, (u64, String, Session)>,
     // An asynchronous question acknowledges delivery before the user replies.
@@ -85,6 +90,7 @@ impl Scanner {
         // of its segments have disappeared.
         let live: std::collections::HashSet<_> = self.files.values().map(|c| &c.id).collect();
         self.latest.retain(|id, _| live.contains(id));
+        self.errors += self.children.reconcile(&self.latest);
         self.questions.retain(|id, _| live.contains(id));
         Ok(())
     }
@@ -145,6 +151,9 @@ impl Scanner {
                     .or_else(|| p["session_id"].as_str())
                     .unwrap_or_default()
                     .into();
+                if !cursor.ignore {
+                    self.children.metadata(&cursor.id, p);
+                }
                 cursor.cwd = p["cwd"].as_str().unwrap_or_default().into();
                 continue;
             }
@@ -156,6 +165,7 @@ impl Scanner {
                 .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
                 .map(|t| t.timestamp_millis().max(0) as u64)
                 .unwrap_or(modified);
+            self.children.record(&cursor.id, p, at);
             let kind = p["type"].as_str().unwrap_or_default();
             let turn = p["turn_id"].as_str().unwrap_or(&cursor.turn).to_string();
             let prev = self.latest.get(&cursor.id);
@@ -264,19 +274,23 @@ impl Scanner {
                 at,
                 tool,
                 quiet: false,
+                subagents: vec![],
             };
             self.latest
                 .insert(cursor.id.clone(), (start, turn, session));
         }
+        self.errors += self.children.reconcile(&self.latest);
         Ok(())
     }
     pub fn sessions(&self) -> Vec<Session> {
         let mut result: Vec<_> = self
             .latest
             .values()
+            .filter(|(_, _, s)| !self.children.contains(&s.id))
             .filter(|(_, _, s)| !s.phase.terminal() || now().saturating_sub(s.at) < 60_000)
             .map(|(_, _, s)| s.clone())
             .collect();
+        self.children.attach(&mut result, &self.latest);
         result.sort_by(|a, b| a.id.cmp(&b.id));
         result
     }
