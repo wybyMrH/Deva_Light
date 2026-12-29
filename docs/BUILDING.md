@@ -84,13 +84,15 @@ The main config currently targets the Windows hook binary:
 ```json
 "resources": {
   "../target/release/deva-light-hook.exe": "deva-light-hook.exe",
-  "../target/release/deva-collector": "deva-collector"
+  "../target/release/deva-collector": "wsl/deva-collector"
 }
 ```
 
 For macOS, the bundled hook binary should be `deva-light-hook` without the `.exe` suffix.
 
 ## Windows Build
+
+Desktop CI uses Rust 1.96.0 to keep the Cargo output layout compatible with tauri-build 2.6.2. Windows installers store the Linux binary under `wsl/deva-collector`. The portable bundle can also load it from beside the executable.
 
 Build the Linux collector before starting Windows development or packaging. In WSL, run the following from the same repository checkout on a mounted Windows drive.
 
@@ -187,7 +189,7 @@ Windows can keep:
   "bundle": {
     "resources": {
       "../target/release/deva-light-hook.exe": "deva-light-hook.exe",
-  "../target/release/deva-collector": "deva-collector"
+  "../target/release/deva-collector": "wsl/deva-collector"
     }
   }
 }

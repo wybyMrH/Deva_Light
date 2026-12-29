@@ -72,7 +72,8 @@ pub fn configure(d: &str, action: &str, resource: PathBuf) -> Result<(), String>
         _ => return Err("未知操作".into()),
     };
     let data = if action == "install" {
-        std::fs::read(resource.join("deva-collector"))
+        std::fs::read(resource.join("wsl/deva-collector"))
+            .or_else(|_| std::fs::read(resource.join("deva-collector")))
             .map_err(|_| "缺少 deva-collector 资源，请使用完整 Windows 安装包")?
     } else {
         vec![]

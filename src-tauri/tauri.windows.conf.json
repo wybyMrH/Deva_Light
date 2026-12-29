@@ -1,7 +1,7 @@
 {
   "bundle": {
     "resources": {
-      "../target/release/deva-collector": "deva-collector",
+      "../target/release/deva-collector": "wsl/deva-collector",
       "../target/release/deva-light-hook.exe": "deva-light-hook.exe"
     },
     "windows": {
