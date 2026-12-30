@@ -46,14 +46,19 @@ with sync_playwright() as pw:
     """)
     page.goto("http://localhost/index.html")
     rows = page.locator(".project-row:visible")
-    page.wait_for_function("window.size?.height===184")
+    page.wait_for_function("window.size?.height===156")
     assert rows.count() == 6
     assert page.locator(".traffic-light:visible,.drawer-header:visible,.session-badge:visible").count() == 0
     assert page.locator("#projects .drawer-content").evaluate("e=>e.scrollHeight>e.clientHeight")
     assert page.locator(".project-name.overflow-name").count() == 1
+    assert page.locator(".project-name").nth(1).evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    assert page.locator("#projects").evaluate("""e=>{
+        const text=e.querySelectorAll(".project-name span")[1];
+        return Math.abs(e.offsetWidth-text.offsetWidth-48)<=1;
+    }""")
     page.locator(".project-indicator.retrying").click()
     assert page.locator(".project-indicator.retrying").count() == 0
-    for n, height in [(4,184),(1,76),(0,76),(2,108)]:
+    for n, height in [(4,156),(1,76),(0,76),(2,92)]:
         page.evaluate("n=>count(n)", n)
         page.wait_for_function("h=>size.height===h", arg=height)
         page.set_viewport_size(page.evaluate("size"))
@@ -77,6 +82,13 @@ with sync_playwright() as pw:
     page.mouse.up()
     assert page.evaluate("calls.includes('drag')")
     assert not page.locator(".project-agents:visible").count()
+    box = page.locator("#projects").bounding_box()
+    # The left gutter is draggable without hitting the status button.
+    page.mouse.move(box["x"] + 7, box["y"] + 19)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 28, box["y"] + 19)
+    page.mouse.up()
+    assert page.evaluate("calls.filter(c=>c==='drag').length") == 2
     page.evaluate("mode('parallel')")
     page.wait_for_function("document.querySelectorAll('#lights-container:not([hidden]) [data-project-id]').length===2")
     assert not rows.count()

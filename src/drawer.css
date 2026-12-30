@@ -48,31 +48,51 @@
   display: none;
 }
 
-.session-drawer.projects {width:228px;color-scheme:light}
+.session-drawer.projects {
+  --row:32px;
+  --indicator:30px;
+  width:max-content;
+  color-scheme:light;
+  font-size:15px;
+  font-weight:500;
+  letter-spacing:.35px;
+}
+/* Size to the reference name in the actual system font. Longer labels scroll. */
+.projects::before {
+  content:"Stocksenses";
+  display:block;
+  visibility:hidden;
+  height:0;
+  padding-left:calc(4px + var(--indicator));
+  padding-right:12px;
+}
+.projects .drawer-content,.projects .standby {contain:inline-size}
 body.compact {padding:8px 10px 10px}
 #projects {flex:none;cursor:grab;animation:none}
 #projects:active {cursor:grabbing}
-.projects .standby {padding:14px 18px;font-weight:600;color:var(--muted)}
+.projects .standby {padding:10px 12px;font-weight:600;color:var(--muted)}
 .projects .drawer-content {
-  position:relative;max-height:164px;
+  position:relative;
+  padding:4px 0 4px 4px;
+  max-height:calc(4 * var(--row) + 8px);
   overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
   scrollbar-color:#b6d2c8 transparent;
 }
-.project-row {height:38px;display:flex;align-items:center;border-radius:8px;cursor:grab;transition:background .15s}
-.project-row:hover,.project-row:focus-within,.project-row:has([aria-expanded=true]) {background:var(--wash)}
-.project-row button {background:transparent;color:inherit;border:0;font:inherit;height:100%}
+.project-row {height:var(--row);margin-right:1px;display:flex;align-items:center;border-radius:8px;cursor:grab;transition:background .15s}
+.project-row:hover,.project-row:has(:focus-visible),.project-row:has([aria-expanded=true]) {background:var(--wash)}
+.project-row button {background:transparent;color:inherit;border:0;font:inherit;letter-spacing:inherit;height:100%}
 .project-row button[aria-disabled="false"] {cursor:pointer}
 .project-row button[aria-disabled="true"] {cursor:grab}
 .project-row button:focus-visible {outline-offset:-2px;border-radius:7px}
-.project-indicator {width:32px;flex:none;display:grid;place-items:center}
-.project-indicator::before {content:"";width:9px;height:9px;border-radius:50%;background:#df7069}
+.project-indicator {width:calc(var(--indicator) - 10px);margin:0 5px;flex:none;display:grid;place-items:center}
+.project-indicator::before {content:"";width:12px;height:12px;border-radius:50%;background:#df7069}
 .project-indicator.status-working::before {background:#21a975}
 .project-indicator.status-waiting::before {background:#e4a124}
 .project-indicator.retrying::before,.session-status.retrying {
   background:linear-gradient(90deg,#df5149 50%,#21a975 50%);
 }
-.project-name {min-width:0;flex:1;text-align:left;margin-right:10px;white-space:nowrap;overflow:hidden}
+.project-name {max-width:calc(100% - var(--indicator));min-width:0;flex:1;text-align:left;margin-right:0;white-space:nowrap;overflow:hidden}
 .project-name span,.light-label span {display:inline-block;white-space:nowrap;vertical-align:middle}
-.project-agents {margin:3px 10px 5px 15px;padding-left:16px;border-left:1px solid #bfdcd1;font-size:12px;line-height:26px;color:var(--muted);animation:drawer-in .16s ease-out}
+.project-agents {margin:2px 6px 4px 14px;padding-left:15px;border-left:1px solid #bfdcd1;font-size:13px;line-height:24px;color:var(--muted);animation:drawer-in .16s ease-out}
 .project-agents div {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .project-agents strong {font-size:11px;color:var(--mint)}

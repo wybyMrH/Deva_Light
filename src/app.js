@@ -852,8 +852,10 @@ function shouldStartDrag(event) {
 
   if (projects.contains(event.target)) {
     // Leave the native scrollbar and status buttons available for interaction.
-    return !event.target.closest(".project-indicator") &&
-      !event.target.matches(".drawer-content");
+    if (event.target.closest(".project-indicator")) return false;
+    const content = projects.querySelector(".drawer-content");
+    if (event.target !== content) return true;
+    return event.clientX < content.getBoundingClientRect().left + content.clientWidth;
   }
 
   if (

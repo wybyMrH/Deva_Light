@@ -241,10 +241,11 @@ export function updateProjects(panel, projects) {
       expanded = expanded === id ? null : id;
       updateProjects(panel, projects);
       if (expanded === id) {
+        const inset = parseFloat(getComputedStyle(content).paddingTop);
         const top = item.offsetTop;
-        const bottom = top + Math.min(item.offsetHeight, content.clientHeight - 12);
-        if (bottom > content.scrollTop + content.clientHeight - 6) content.scrollTop = bottom - content.clientHeight + 6;
-        if (top < content.scrollTop) content.scrollTop = top - 6;
+        const bottom = top + Math.min(item.offsetHeight, content.clientHeight - 2 * inset);
+        if (bottom > content.scrollTop + content.clientHeight - inset) content.scrollTop = bottom - content.clientHeight + inset;
+        if (top < content.scrollTop) content.scrollTop = top - inset;
       }
     };
     const groups = expanded === id ? groupsFor(project, null, numbers) : [];
