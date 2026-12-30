@@ -7,6 +7,9 @@ use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_updater::UpdaterExt;
 
+// Manual installation and the scheduled check may race at startup.
+static INSTALLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateInfo {
@@ -39,7 +42,9 @@ fn github_updater_token() -> Option<String> {
 }
 
 fn build_updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
-    let mut builder = app.updater_builder();
+    let mut builder = app
+        .updater_builder()
+        .timeout(std::time::Duration::from_secs(180));
 
     if let Some(token) = github_updater_token() {
         builder = builder
@@ -82,6 +87,7 @@ pub async fn check_for_update(app: &AppHandle) -> Result<Option<UpdateInfo>, Str
 }
 
 pub async fn download_and_install(app: &AppHandle) -> Result<(), String> {
+    let _guard = INSTALLING.try_lock().map_err(|_| "已有更新正在安装")?;
     log_info("updater", "starting download and install");
     let updater = build_updater(app)?;
     let Some(update) = updater
@@ -163,14 +169,12 @@ async fn try_silent_update(app: &AppHandle) -> Result<bool, String> {
         return Ok(false);
     };
 
-    log_info(
-        "updater",
-        format!(
-            "silent update installing {} (current {})",
-            update.version,
-            app.package_info().version
-        ),
-    );
+    let Ok(_guard) = INSTALLING.try_lock() else {
+        return Ok(false);
+    };
+    if !load_app_config().auto_update_enabled {
+        return Ok(false);
+    }
 
     let _ = app
         .notification()
@@ -179,14 +183,7 @@ async fn try_silent_update(app: &AppHandle) -> Result<bool, String> {
         .body(format!("正在更新到 v{}…", update.version))
         .show();
 
-    update
-        .download_and_install(|_chunk_length, _content_length| {}, || {})
-        .await
-        .map_err(|error| map_update_error(&error.to_string()))?;
-
-    log_info("updater", "silent update finished, restarting app");
-    app.restart();
-    #[allow(unreachable_code)]
+    install_update(app, update).await?;
     Ok(true)
 }
 

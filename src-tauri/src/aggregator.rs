@@ -130,7 +130,7 @@ impl StateAggregator {
                     continue;
                 }
                 let status = match event.phase {
-                    Phase::Working => Status::Working,
+                    Phase::Working | Phase::Retrying => Status::Working,
                     Phase::Question | Phase::Permission => Status::Waiting,
                     Phase::Done | Phase::Interrupted => Status::Done,
                     Phase::Error => Status::Error,
@@ -218,6 +218,7 @@ impl StateAggregator {
                         source,
                         disconnected: false,
                         interrupted: event.phase == Phase::Interrupted,
+                        retrying: event.phase == Phase::Retrying,
                         quiet,
                     }),
                 };

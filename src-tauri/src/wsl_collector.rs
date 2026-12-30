@@ -23,6 +23,7 @@ pub struct Health {
     distro: String,
     mode: String,
     clients: usize,
+    outdated: bool,
     errors: u64,
     reconnects: u64,
     last: u64,
@@ -131,6 +132,7 @@ impl Monitor<'_> {
         self.initial |= h.mode != mode || h.codex != frame.codex_online;
         h.mode = mode.into();
         h.clients = frame.clients;
+        h.outdated = mode == "collector" && frame.version == 1;
         h.errors = frame.errors;
         h.codex = frame.codex_online;
         if mode != "offline" {
@@ -177,7 +179,7 @@ impl Monitor<'_> {
                 let Ok(frame) = serde_json::from_str::<Snapshot>(&line) else {
                     break;
                 };
-                if frame.version != 1 || tx.send(frame).is_err() {
+                if !matches!(frame.version, 1 | 2) || tx.send(frame).is_err() {
                     break;
                 }
             }

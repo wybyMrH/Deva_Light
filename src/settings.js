@@ -1405,7 +1405,9 @@ function collectorSection(entry) {
     };
     (action === "install" ? actions : management).appendChild(button);
   }
-  section.append(heading,
+  section.append(heading);
+  if (entry.outdated) section.append(line("重连提醒", "请安装 / 修复，再在 OpenCode 执行 /reload"));
+  section.append(
     line("OpenCode", entry.clients ? entry.clients + " 个终端" : "暂无连接"),
     line("Codex", entry.codex ? "监听中" : "未连接"), actions, diagnostics, management);
   return section;

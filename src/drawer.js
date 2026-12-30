@@ -1,11 +1,19 @@
-/**
- * Session Drawer Component
- *
- * Shows individual session status when a project has multiple sessions.
- * Drawer expands to the right of the light group.
- *
- * Sorting: Waiting (yellow) > Error (flashing red) > Working (green) > Done/Idle (red)
- */
+import { groupsFor } from "./hover.js";
+import { flashing, retrying } from "./retry.js";
+
+let expanded = null;
+const numbers = new Map();
+
+export function measureName(box) {
+  requestAnimationFrame(() => {
+    if (!box.isConnected || !box.clientWidth) return;
+    const text = box.firstElementChild;
+    const distance = text.scrollWidth - box.clientWidth;
+    box.classList.toggle("overflow-name", distance > 1);
+    box.style.setProperty("--distance", -distance + "px");
+    box.style.setProperty("--duration", Math.max(4, distance / 26 + 2) + "s");
+  });
+}
 
 let currentDrawerProjectId = null;
 let drawerMode = "sessions";
@@ -27,6 +35,7 @@ export function createDrawer() {
   const closeBtn = document.createElement("button");
   closeBtn.className = "drawer-close";
   closeBtn.type = "button";
+  closeBtn.setAttribute("aria-label", "关闭");
   closeBtn.textContent = "×";
   closeBtn.addEventListener("click", () => hideDrawer());
 
@@ -54,7 +63,8 @@ export function updateDrawer(drawerRoot, sessions, projectLabel = "") {
     title.textContent = projectLabel ? `${projectLabel} · 会话` : "会话列表";
   }
 
-  const signature = JSON.stringify(sessions);
+  panel.classList.remove("projects");
+  const signature = JSON.stringify(sessions.map(s => [s, !!flashing(s)]));
   if (content.signature === signature) return;
   content.signature = signature;
   content.replaceChildren();
@@ -111,7 +121,12 @@ function createSessionRow(session) {
   if (obs?.disconnected) indicator.className = "session-status status-idle";
   info.append(name,detail);
 
-  if (isConfirmableStatus(session.status) && !pendingAction) {
+  if (flashing(session)) {
+    detail.textContent = "正在重连 · 点击确认";
+    indicator.classList.add("retrying");
+    row.classList.add("is-actionable");
+    row.onclick = () => acknowledge([session]);
+  } else if (isConfirmableStatus(session.status) && !pendingAction) {
     row.classList.add("is-actionable");
     row.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -180,73 +195,98 @@ function shortenSessionId(sessionId) {
   return `${sessionId.slice(0, 8)}…${sessionId.slice(-4)}`;
 }
 
-/**
- * Show drawer for a specific project
- */
+function acknowledge(sessions) {
+  window.dispatchEvent(new CustomEvent("retry-ack", {detail:sessions}));
+}
+
 export function updateProjectDrawer(drawerRoot, projects) {
-  drawerMode = "projects";
   const panel = drawerRoot.querySelector(".session-drawer");
-  const content = drawerRoot.querySelector(".drawer-content");
-  const title = drawerRoot.querySelector(".drawer-title");
-  if (!content || !panel) return;
-
-  if (title) {
-    title.textContent = `项目列表 (${projects.length})`;
+  panel.classList.add("projects");
+  panel.querySelector(".drawer-title").textContent = `项目列表 · ${projects.length}`;
+  const content = panel.querySelector(".drawer-content");
+  if (content.signature != null) {
+    content.replaceChildren();
+    content.signature = null;
   }
-
-  content.signature = null;
-  content.replaceChildren();
-
-  const sorted = [...projects].sort((a, b) => {
-    const priority = { Error: 1, Waiting: 0, Working: 2, Done: 3, Idle: 4 };
-    return (priority[a.status] ?? 99) - (priority[b.status] ?? 99);
+  const previous = new Map([...content.children].map(el => [el.dataset.projectId, el]));
+  const scroll = content.scrollTop;
+  if (!projects.some(p => p.project_id === expanded)) expanded = null;
+  projects.forEach((project, i) => {
+    const id = project.project_id;
+    const item = previous.get(id) || createProjectRow(id);
+    previous.delete(id);
+    if (content.children[i] !== item) content.insertBefore(item, content.children[i] || null);
+    const [row, children] = item.children;
+    const [indicator, name] = row.children;
+    const label = project.project_label || id;
+    if (name.textContent !== label) name.firstElementChild.textContent = label;
+    name.title = label;
+    measureName(name);
+    const alert = retrying(project);
+    const state = {Working:"工作中",Waiting:"等待操作",Error:"任务失败",Done:"已完成",Idle:"空闲"};
+    indicator.className = "project-indicator status-" + project.status.toLowerCase() + (alert ? " retrying" : "");
+    indicator.title = alert ? "正在重连 · 点击确认" : state[project.status];
+    indicator.setAttribute("aria-label",indicator.title);
+    indicator.disabled = !alert;
+    indicator.onclick = () => acknowledge(project.sessions);
+    const hasAgents = project.sessions?.some(s => s.subagents?.length && !s.observation?.disconnected);
+    if (!hasAgents && expanded === id) expanded = null;
+    name.disabled = !hasAgents;
+    name.setAttribute("aria-expanded",String(expanded === id));
+    name.onclick = () => {
+      numbers.clear();
+      expanded = expanded === id ? null : id;
+      updateProjectDrawer(drawerRoot, projects);
+      if (expanded === id) {
+        const top = item.offsetTop;
+        const bottom = top + Math.min(item.offsetHeight, content.clientHeight - 12);
+        if (bottom > content.scrollTop + content.clientHeight - 6) content.scrollTop = bottom - content.clientHeight + 6;
+        if (top < content.scrollTop) content.scrollTop = top - 6;
+      }
+    };
+    const groups = expanded === id ? groupsFor(project, null, numbers) : [];
+    const key = JSON.stringify(groups);
+    if (children.signature !== key) {
+      children.signature = key;
+      children.hidden = !groups.length;
+      children.replaceChildren();
+      for (const group of groups) {
+        if (groups.length > 1) {
+          const heading = document.createElement("strong");
+          heading.textContent = group.label;
+          children.append(heading);
+        }
+        for (const agent of group.rows) {
+          const line = document.createElement("div");
+          line.textContent = agent.name;
+          line.title = agent.name;
+          children.append(line);
+        }
+      }
+    }
   });
-
-  for (const project of sorted) {
-    content.appendChild(createProjectRow(project));
-  }
+  previous.forEach(item => item.remove());
+  content.scrollTop = scroll;
 }
 
 function isConfirmableStatus(status) {
   return status === "Error" || status === "Waiting" || status === "Done";
 }
 
-function createProjectRow(project) {
+function createProjectRow(id) {
+  const item = document.createElement("section");
+  item.dataset.projectId = id;
   const row = document.createElement("div");
-  row.className = "session-row project-row";
-  row.dataset.projectId = project.project_id;
-  row.dataset.status = project.status;
-
-  const indicator = document.createElement("div");
-  indicator.className = `session-status status-${project.status.toLowerCase()}`;
-  indicator.title = project.status;
-
-  const info = document.createElement("div");
-  info.className = "session-info";
-
-  const name = document.createElement("span");
-  name.className = "session-name";
-  name.textContent = project.project_label || project.project_id;
-
-  const tool = document.createElement("span");
-  tool.className = "session-tool";
-  const origin = project.monitor_origin || project.monitorOrigin;
-  tool.textContent = origin
-    ? `${formatOrigin(origin)} · ${project.sessions?.length || 0} 个会话`
-    : `${project.sessions?.length || 0} 个会话`;
-
-  info.append(name, tool);
-  row.append(indicator, info);
-  row.addEventListener("click", (event) => {
-    event.stopPropagation();
-    window.dispatchEvent(
-      new CustomEvent("drawer-project-selected", {
-        detail: { projectId: project.project_id },
-      }),
-    );
-  });
-
-  return row;
+  row.className = "project-row";
+  const indicator = document.createElement("button");
+  const name = document.createElement("button");
+  name.className = "project-name";
+  name.append(document.createElement("span"));
+  row.append(indicator, name);
+  const children = document.createElement("div");
+  children.className = "project-agents";
+  item.append(row, children);
+  return item;
 }
 
 export function showProjectDrawer(drawerRoot, projects) {
@@ -289,6 +329,8 @@ export function hideDrawer() {
   const drawerRoot = document.getElementById("drawer");
   if (!drawerRoot) return;
 
+  expanded = null;
+  numbers.clear();
   drawerRoot.hidden = true;
   const panel = drawerRoot.querySelector(".session-drawer");
   if (panel) {

@@ -753,8 +753,8 @@ fn keep_window_on_current_monitor(window: &tauri::WebviewWindow) -> Result<(), S
 
     let position = window.outer_position().map_err(|error| error.to_string())?;
     let size = window.outer_size().map_err(|error| error.to_string())?;
-    let monitor_position = monitor.position();
-    let monitor_size = monitor.size();
+    let monitor_position = monitor.work_area().position;
+    let monitor_size = monitor.work_area().size;
 
     let monitor_left = monitor_position.x;
     let monitor_top = monitor_position.y;
@@ -1037,6 +1037,7 @@ pub async fn configure_collector(
 #[tauri::command]
 pub fn position_agents(
     app: AppHandle,
+    pixel_ratio: f64,
     x: f64,
     top: f64,
     bottom: f64,
@@ -1053,7 +1054,8 @@ pub fn position_agents(
         .ok_or("no monitor")?;
     let area = monitor.work_area();
     let pos = main.inner_position().map_err(|e| e.to_string())?;
-    let scale = main.scale_factor().map_err(|e| e.to_string())?;
+    // WebView2 page zoom is included in devicePixelRatio.
+    let scale = pixel_ratio.clamp(0.5, 8.0);
     let px = |v: f64| (v * scale).round() as i32;
     let w = px(width.clamp(184., 224.)).min(area.size.width as i32);
     let h = px(height.clamp(62., 260.)).min(area.size.height as i32);

@@ -1,7 +1,9 @@
+import { acknowledge, flashing, retrying, syncRetries } from "./retry.js";
 import { icon } from "./icons.js";
 import { watchAgents } from "./hover.js";
 import {
   createDrawer,
+  measureName,
   updateProjectDrawer,
   updateDrawer,
   showProjectDrawer,
@@ -26,10 +28,11 @@ let compactFocusProjectId = null;
 const lightElements = new Map();
 let lastWindowSize = { width: 0, height: 0 };
 let resizeFrame = 0;
+let resizeRevision = 0;
 const uiConfigReady = loadUiConfig();
 const WINDOW_GUTTER_X = 36;
 const WINDOW_GUTTER_Y = 0;
-const MENU_EDGE_GUTTER = 12;
+const MENU_EDGE_GUTTER = 16;
 const DRAWER_EXTRA_GUTTER = 24;
 const DRAG_THRESHOLD_PX = 5;
 
@@ -60,13 +63,16 @@ tauriEvent?.listen("config-changed", (event) => {
   void uiConfigReady.then(() => render());
 });
 
-window.addEventListener("drawer-project-selected", (event) => {
-  const projectId = event.detail?.projectId;
-  const light = lights.find((entry) => entry.project_id === projectId);
-  if (!light) return;
-
-  compactFocusProjectId = projectId;
-  hideDrawer();
+function closeOverlays() {
+  if (!menu.hidden) hideMenu();
+  if (isDrawerOpen()) hideDrawer();
+}
+window.addEventListener("blur", closeOverlays);
+currentWindow?.onFocusChanged?.(({payload}) => {
+  if (!payload) closeOverlays();
+});
+window.addEventListener("retry-ack", ({detail}) => {
+  acknowledge(detail);
   render();
 });
 
@@ -199,39 +205,13 @@ function isConfirmableStatus(status) {
 }
 
 function lightsForDisplay() {
-  if (displayMode === "compact" && lights.length > 1) {
-    const sorted = [...lights].sort(
-      (left, right) => statusPriority(right.status) - statusPriority(left.status),
-    );
-    if (
-      !compactFocusProjectId ||
-      !lights.some((light) => light.project_id === compactFocusProjectId)
-    ) {
-      compactFocusProjectId = sorted[0].project_id;
-    }
-    const focused =
-      lights.find((light) => light.project_id === compactFocusProjectId) || sorted[0];
-    return [focused];
-  }
-
-  return lights;
-}
-
-function cycleCompactProject() {
-  if (displayMode !== "compact" || lights.length <= 1) {
-    return;
-  }
-
-  const sorted = [...lights].sort(
-    (left, right) => statusPriority(right.status) - statusPriority(left.status),
-  );
-  const currentIndex = sorted.findIndex(
-    (light) => light.project_id === compactFocusProjectId,
-  );
-  const nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % sorted.length;
-  compactFocusProjectId = sorted[nextIndex].project_id;
-  hideDrawer();
-  render();
+  if (displayMode !== "compact" || !lights.length) return lights;
+  const priority = light => retrying(light) ? 2.5 : statusPriority(light.status);
+  const top = Math.max(...lights.map(priority));
+  const focused = lights.find(l => l.project_id === compactFocusProjectId && priority(l) === top)
+    || lights.find(l => priority(l) === top);
+  compactFocusProjectId = focused.project_id;
+  return [focused];
 }
 
 function toggleSessionDrawer(projectId, lightState) {
@@ -253,6 +233,7 @@ function toggleSessionDrawer(projectId, lightState) {
 }
 
 function render() {
+  syncRetries(lights);
   const displayLights = lightsForDisplay();
   const visibleProjectIds = new Set(displayLights.map((light) => light.project_id));
   appHandle.hidden = lights.length > 0;
@@ -313,7 +294,8 @@ function render() {
     getDrawerMode() === "projects" &&
     displayMode === "compact"
   ) {
-    updateProjectDrawer(drawer, lights);
+    if (lights.length) updateProjectDrawer(drawer, lights);
+    else hideDrawer();
   }
 
   scheduleWindowResize();
@@ -371,31 +353,24 @@ function createProjectLight(lightState) {
     const status = root.dataset.status;
     const sessions = root.lightState?.sessions || [];
 
-    if (displayMode === "compact" && lights.length > 1) {
+    if (retrying(root.lightState) && event.target.closest(".lamp.on")) {
+      event.stopPropagation();
+      acknowledge(sessions);
+      render();
+      return;
+    }
+
+    if (displayMode === "compact") {
       event.stopPropagation();
       hideMenu();
-
-      if (event.target.closest(".session-badge")) {
-        if (isDrawerOpen() && getDrawerMode() === "projects") {
-          hideDrawer();
-        } else {
-          showProjectDrawer(drawer, lights);
-        }
-        scheduleWindowResize();
-        return;
-      }
-
-      if (
-        sessions.length === 1 &&
-        isConfirmableStatus(status) &&
-        event.target.closest(".lamp.on") &&
-        !hasPendingAction(sessions)
-      ) {
+      if (sessions.length === 1 && isConfirmableStatus(status) &&
+          event.target.closest(".lamp.on") && !hasPendingAction(sessions)) {
         safeInvoke("confirm_light", { projectId });
-        return;
+      } else if (isDrawerOpen()) {
+        hideDrawer();
+      } else {
+        showProjectDrawer(drawer, lights);
       }
-
-      cycleCompactProject();
       return;
     }
 
@@ -516,7 +491,9 @@ function updateProjectLight(root, lightState) {
   root.lightState = lightState;
   root.dataset.projectId = lightState.project_id;
   root.dataset.status = lightState.status;
-  root.title = sessionsWithAgents(lightState) ? "" : tooltipFor(lightState);
+  const alert = retrying(lightState);
+  root.classList.toggle("retrying", alert);
+  root.title = alert ? "正在重试连接 · 点击亮灯确认" : sessionsWithAgents(lightState) ? "" : tooltipFor(lightState);
   root.classList.remove("status-error", "status-waiting", "status-working", "status-done", "status-idle");
   root.classList.add(`status-${String(lightState.status || "Idle").toLowerCase()}`);
 
@@ -525,13 +502,19 @@ function updateProjectLight(root, lightState) {
   root.classList.add(`origin-${String(origin).toLowerCase()}`);
   root.classList.toggle(
     "is-actionable",
-    isConfirmableStatus(lightState.status),
+    alert || isConfirmableStatus(lightState.status),
   );
 
   const label = root.querySelector(".light-label");
   if (label) {
     const projectName = lightState.project_label || "unknown";
-    label.textContent = projectName;
+    if (label.dataset.name !== projectName) {
+      label.dataset.name = projectName;
+      const text = document.createElement("span");
+      text.textContent = projectName;
+      label.replaceChildren(text);
+      measureName(label);
+    }
     label.title = sessionsWithAgents(lightState) ? "" : projectName;
   }
 
@@ -543,7 +526,7 @@ function updateProjectLight(root, lightState) {
       badge.textContent = `${lights.length}`;
       badge.title = "点击打开项目列表";
       badge.classList.remove("hidden");
-    } else if (shouldShowBadge(sessions)) {
+    } else if (displayMode === "parallel" && shouldShowBadge(sessions)) {
       badge.textContent = getBadgeText(sessions, displayMode);
       badge.title =
         displayMode === "parallel"
@@ -560,7 +543,7 @@ function updateProjectLight(root, lightState) {
   // - Waiting: Yellow (needs user attention)
   // - Error: Flashing red (error / failed retry / auth or network problem)
   // - Done/Idle: Red (session ended or waiting for first prompt)
-  root.querySelector(".lamp.red")?.classList.toggle("on", isRedStatus(lightState.status));
+  root.querySelector(".lamp.red")?.classList.toggle("on", alert || isRedStatus(lightState.status));
   root.querySelector(".lamp.yellow")?.classList.toggle("on", lightState.status === "Waiting");
   root.querySelector(".lamp.green")?.classList.toggle("on", lightState.status === "Working");
 
@@ -617,7 +600,7 @@ function updateSessionChips(root, sessions) {
   const container = root.querySelector(".session-chips");
   if (!container) return;
 
-  const signature = JSON.stringify([displayMode, sessions.map(s => [s.session_id, s.tool, s.status, s.task_name, !!s.pending_action, !!s.subagents?.length])]);
+  const signature = JSON.stringify([displayMode, sessions.map(s => [s.session_id, s.tool, s.status, s.task_name, !!s.pending_action, !!s.subagents?.length, !!flashing(s)])]);
   if (signature === container.chipSignature) return;
   container.chipSignature = signature;
   container.replaceChildren();
@@ -635,13 +618,19 @@ function updateSessionChips(root, sessions) {
     const chip = document.createElement("span");
     const meta = toolMeta(session.tool);
     chip.className = `tool-chip ${meta.chipClass} status-${String(session.status).toLowerCase()}`;
+    chip.classList.toggle("retrying", !!flashing(session));
     chip.dataset.sessionId = session.session_id;
-    chip.title = session.subagents?.length ? "" : `${meta.label} · ${session.status} · ${session.task_name || session.session_id}`;
+    chip.title = flashing(session) ? "正在重连 · 点击确认" : session.subagents?.length ? "" : `${meta.label} · ${session.status} · ${session.task_name || session.session_id}`;
     chip.textContent = meta.shortLabel;
 
     if (isInteractive) {
       chip.addEventListener("click", (event) => {
         event.stopPropagation();
+        if (flashing(session)) {
+          acknowledge([session]);
+          render();
+          return;
+        }
         if (
           isConfirmableStatus(session.status) &&
           !(session.pending_action || session.pendingAction)
@@ -744,7 +733,7 @@ function showMenu(x, y, items) {
 
   menu.hidden = false;
   const { innerWidth, innerHeight } = window;
-  const rect = menu.getBoundingClientRect();
+  const rect = { width: menu.offsetWidth, height: menu.offsetHeight };
   menu.style.left = `${Math.max(
     MENU_EDGE_GUTTER,
     Math.min(x, innerWidth - rect.width - MENU_EDGE_GUTTER),
@@ -761,14 +750,15 @@ function hideMenu() {
   scheduleWindowResize();
 }
 
+window.addEventListener("resize", scheduleWindowResize);
+new ResizeObserver(scheduleWindowResize).observe(drawer);
 function scheduleWindowResize() {
+  resizeRevision++;
   if (resizeFrame) {
     cancelAnimationFrame(resizeFrame);
   }
 
-  resizeFrame = requestAnimationFrame(() => {
-    requestAnimationFrame(resizeWindowToContent);
-  });
+  resizeFrame = requestAnimationFrame(resizeWindowToContent);
 }
 
 async function resizeWindowToContent() {
@@ -784,14 +774,16 @@ async function resizeWindowToContent() {
   let height = Math.ceil(contentSize.height + paddingY + WINDOW_GUTTER_Y);
 
   if (!menu.hidden) {
-    const menuRect = menu.getBoundingClientRect();
+    // Measure the final layout, independent of the entrance transform.
+    const menuRect = { right: menu.offsetLeft + menu.offsetWidth, bottom: menu.offsetTop + menu.offsetHeight };
     width = Math.max(width, Math.ceil(menuRect.right + MENU_EDGE_GUTTER));
     height = Math.max(height, Math.ceil(menuRect.bottom + MENU_EDGE_GUTTER));
   }
 
   if (!drawer.hidden) {
     const drawerPanel = drawer.querySelector(".session-drawer");
-    const drawerRect = (drawerPanel || drawer).getBoundingClientRect();
+    const box = drawer.getBoundingClientRect();
+    const drawerRect = { right: box.left + drawer.offsetWidth, bottom: box.top + (drawerPanel || drawer).offsetHeight };
     width = Math.ceil(
       drawerRect.right + MENU_EDGE_GUTTER + DRAWER_EXTRA_GUTTER,
     );
@@ -804,6 +796,13 @@ async function resizeWindowToContent() {
   width = Math.max(72, width);
   height = Math.max(76, height);
 
+  // WebView2 zoom can differ from Windows display scaling.
+  const revision = resizeRevision;
+  const scale = await currentWindow.scaleFactor?.().catch(() => 0);
+  if (revision !== resizeRevision) return;
+  const zoom = scale ? window.devicePixelRatio / scale : 1;
+  width = Math.ceil(width * zoom);
+  height = Math.ceil(height * zoom);
   if (lastWindowSize.width === width && lastWindowSize.height === height) {
     return;
   }

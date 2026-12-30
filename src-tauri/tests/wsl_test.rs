@@ -27,6 +27,13 @@ fn project_merges_tools_but_not_distros_and_handles_reconnect() {
     a.sync_wsl("Ubuntu", &f, false, true, &mut prev);
     assert_eq!(a.get_lights().len(), 1);
     assert_eq!(a.get_lights()[0].sessions.len(), 2);
+    f.opencode[0].phase = Phase::Retrying;
+    a.sync_wsl("Ubuntu", &f, false, false, &mut prev);
+    assert_eq!(a.get_lights()[0].status, Status::Working);
+    assert!(a.get_lights()[0]
+        .sessions
+        .iter()
+        .any(|s| s.observation.as_ref().unwrap().retrying));
     f.opencode[0].phase = Phase::Question;
     f.codex[0].phase = Phase::Error;
     a.sync_wsl("Ubuntu", &f, false, false, &mut prev);

@@ -178,3 +178,60 @@ fn subagents_are_scoped_deduplicated_and_silent() {
     scanner.scan(&d.0).unwrap();
     assert!(scanner.sessions()[0].subagents.is_empty());
 }
+
+#[test]
+fn reconnect_is_nonterminal_and_does_not_mask_failure() {
+    let root = Fixture::new("reconnect");
+    let mut scanner = Scanner::default();
+    root.write("a", META);
+    root.write("a", &event(1, "task_started", "t"));
+    root.write("a", &event(2, "reconnecting", "t"));
+    scanner.scan(&root.0).unwrap();
+    assert_eq!(scanner.sessions()[0].phase, Phase::Retrying);
+    root.write("a", &event(3, "agent_message", "t"));
+    scanner.scan(&root.0).unwrap();
+    assert_eq!(scanner.sessions()[0].phase, Phase::Working);
+    root.write("a",r#"{"type":"event_msg","payload":{"type":"error","message":"Reconnecting... 3/5","turn_id":"t"}}
+"#);
+    scanner.scan(&root.0).unwrap();
+    assert_eq!(scanner.sessions()[0].phase, Phase::Retrying);
+    root.write(
+        "a",
+        r#"{"type":"event_msg","payload":{"type":"error","will_retry":false,"turn_id":"t"}}
+"#,
+    );
+    scanner.scan(&root.0).unwrap();
+    assert_eq!(scanner.sessions()[0].phase, Phase::Error);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn codex_log_retry_requires_matching_turn_and_expires_on_progress() {
+    let root = Fixture::new("retrylog");
+    let mut scanner = Scanner::default();
+    let turn = "00000000-0000-0000-0000-000000000001";
+    root.write("a", META);
+    root.write("a", &event(1, "task_started", turn));
+    scanner.scan(&root.0).unwrap();
+    let path = root.0.join("logs_2.sqlite");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TABLE logs(id INTEGER PRIMARY KEY,ts INTEGER,ts_nanos INTEGER,level TEXT,target TEXT,thread_id TEXT,feedback_log_body TEXT)").unwrap();
+    let check = |value: &str, at: u64| {
+        db.execute("INSERT INTO logs VALUES(NULL,?,?, 'WARN','codex_core::responses_retry','same',?)",
+            rusqlite::params![at/1000,at%1000*1000000,format!("stream connection failed; waiting to retry turn_id={value} error=Connection failed retry_delay=5s")]).unwrap();
+        let mut rows = scanner.sessions();
+        deva_collector::retries::RetryLog::default().apply(&path, &scanner, &mut rows);
+        rows[0].phase.clone()
+    };
+    assert_eq!(check("wrong", deva_collector::now()), Phase::Working);
+    assert_eq!(check(turn, deva_collector::now() - 60000), Phase::Working);
+    assert_eq!(check(turn, deva_collector::now() - 1000), Phase::Retrying);
+    root.write(
+        "a",
+        "{\"type\":\"event_msg\",\"payload\":{\"type\":\"agent_message\"}}\n",
+    );
+    scanner.scan(&root.0).unwrap();
+    let mut rows = scanner.sessions();
+    deva_collector::retries::RetryLog::default().apply(&path, &scanner, &mut rows);
+    assert_eq!(rows[0].phase, Phase::Working);
+}

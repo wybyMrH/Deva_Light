@@ -1,6 +1,6 @@
 [package]
 name = "deva-collector"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 
 [dependencies]
@@ -11,3 +11,4 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 notify = { version = "8", default-features = false }
 fs2 = "0.4"
+rusqlite = { version = "0.37", features = ["bundled"] }

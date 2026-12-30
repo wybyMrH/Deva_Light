@@ -56,7 +56,7 @@ fn configure(home: &Path, base: &Path, install: bool) -> io::Result<()> {
     }
     if install {
         fs::create_dir_all(&plugin)?;
-        atomic(&plugin.join("package.json"),br#"{"name":"deva-light-opencode","type":"module","version":"0.3.0","exports":{"./tui":"./tui.js"}}"#)?;
+        atomic(&plugin.join("package.json"),br#"{"name":"deva-light-opencode","type":"module","version":"0.3.1","exports":{"./tui":"./tui.js"}}"#)?;
         atomic(&plugin.join("tui.js"), include_bytes!("../tui.js"))?;
         fs::create_dir_all(config.parent().unwrap())?;
     }
@@ -121,6 +121,8 @@ pub fn run() -> io::Result<()> {
     let mut projects = HashMap::new();
     let mut clients: HashMap<u32, (Instant, Option<Session>)> = HashMap::new();
     let mut scanner = Scanner::default();
+    let mut retries = deva_collector::retries::RetryLog::default();
+    let logs = root.with_file_name("logs_2.sqlite");
     let mut online = false;
     let mut last_scan = Instant::now() - Duration::from_secs(6);
     let mut sent = Instant::now() - Duration::from_secs(6);
@@ -168,6 +170,7 @@ pub fn run() -> io::Result<()> {
         opencode.sort_by(|a, b| a.id.cmp(&b.id).then(b.at.cmp(&a.at)));
         opencode.dedup_by(|a, b| a.id == b.id);
         let mut codex = if online { scanner.sessions() } else { vec![] };
+        retries.apply(&logs, &scanner, &mut codex);
         for session in codex.iter_mut().chain(opencode.iter_mut()) {
             let cwd = session.cwd.clone();
             session.cwd = projects
@@ -183,7 +186,7 @@ pub fn run() -> io::Result<()> {
                 .clone();
         }
         let frame = Snapshot {
-            version: 1,
+            version: 2,
             user: user.clone(),
             codex,
             opencode,

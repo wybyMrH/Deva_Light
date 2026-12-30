@@ -13,11 +13,13 @@ export function sample(ctx) {
   const forms = ctx.data.session.form.list(id, ctx.location) ?? [];
   const permissions = ctx.data.session.permission.list(id) ?? [];
   const busy = (session.time.busy ?? 0) > (session.time.idle ?? 0);
+  const last = busy ? api.message?.list?.(id)?.at(-1) : null;
+  const retrying = last?.type === "assistant" && last.retry && !last.finish && !last.time?.completed;
   const phase = forms.length ? "Question" : permissions.length ? "Permission" :
-    busy ? "Working" : session.outcome === "failed" ? "Error" :
+    retrying ? "Retrying" : busy ? "Working" : session.outcome === "failed" ? "Error" :
     ["cancelled", "interrupted"].includes(session.outcome) ? "Interrupted" : "Done";
   const result = { id, cwd: session.location?.directory ?? ctx.location?.directory ?? process.cwd(), phase };
-  if (phase !== "Working" && !forms.length && !permissions.length) return result;
+  if (!busy && !forms.length && !permissions.length) return result;
   const children = [];
   for (const childID of new Set(api.family?.(id) ?? [])) {
     if (childID === id || api.status(childID) !== "running") continue;

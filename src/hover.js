@@ -40,7 +40,7 @@ export function watchAgents(container, blocked) {
     const groups=groupsFor(lamp.lightState,filter,numbers);
     if (!groups.length) return close();
     const rect=lamp.getBoundingClientRect();
-    const data={x:rect.left+rect.width/2,top:rect.top,bottom:rect.bottom,groups};
+    const data={pixelRatio:window.devicePixelRatio,x:rect.left+rect.width/2,top:rect.top,bottom:rect.bottom,groups};
     const key=JSON.stringify(data);
     if (key!==serial) { serial=key; send(data); }
   }

@@ -1,5 +1,7 @@
 //! Metadata-only snapshots shared by the Linux collector and Windows fallback.
 mod children;
+#[cfg(target_os = "linux")]
+pub mod retries;
 pub use children::SubagentRef;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -20,6 +22,7 @@ fn millis(t: SystemTime) -> u64 {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Phase {
+    Retrying,
     Working,
     Question,
     Permission,
@@ -196,6 +199,46 @@ impl Scanner {
                 "task_started" | "user_message" | "exec_command_begin" | "exec_command_end" => {
                     Phase::Working
                 }
+                "retry" | "retrying" | "reconnecting" | "stream_retry" | "stream_error"
+                | "retry_error" | "connection_error" | "error"
+                    if record["type"] == "event_msg"
+                        && p["will_retry"] != false
+                        && p["willRetry"] != false
+                        && (matches!(
+                            kind,
+                            "retry" | "retrying" | "reconnecting" | "stream_retry"
+                        ) || p["will_retry"] == true
+                            || p["willRetry"] == true
+                            || p["message"].as_str().is_some_and(|m| {
+                                m.to_ascii_lowercase().starts_with("reconnecting")
+                            })) =>
+                {
+                    if self.questions.contains_key(&cursor.id)
+                        || prev.is_some_and(|(_, _, s)| {
+                            matches!(s.phase, Phase::Question | Phase::Permission)
+                        })
+                    {
+                        continue;
+                    }
+                    Phase::Retrying
+                }
+                "stream_error" | "retry_error" | "connection_error"
+                    if p["will_retry"] == false || p["willRetry"] == false =>
+                {
+                    Phase::Error
+                }
+                "agent_message" | "agent_reasoning" | "function_call" | "custom_tool_call"
+                | "token_count"
+                    if prev.is_some_and(|(_, _, s)| {
+                        matches!(s.phase, Phase::Working | Phase::Retrying)
+                    }) && p["questions"].as_array().is_none_or(|q| q.is_empty())
+                        && !matches!(
+                            p["name"].as_str(),
+                            Some("request_user_input" | "request_user_input_async")
+                        ) =>
+                {
+                    Phase::Working
+                }
                 "task_complete" => Phase::Done,
                 "turn_aborted"
                     if matches!(
@@ -248,7 +291,11 @@ impl Scanner {
                     ) {
                         tool = p["item"]["type"].as_str().map(str::to_owned)
                     }
-                    s.phase.clone()
+                    if s.phase == Phase::Retrying {
+                        Phase::Working
+                    } else {
+                        s.phase.clone()
+                    }
                 }
                 _ => continue,
             };

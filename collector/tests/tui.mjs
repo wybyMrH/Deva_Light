@@ -51,3 +51,21 @@ test("selecting a nested agent keeps the parent, excludes idle and unrelated thr
   root.time.idle = 5;
   assert.equal(sample(ctx).subagents,undefined);
 });
+
+test("only the current assistant retry flashes and no error body is exported", () => {
+  const last = { type:"assistant", retry:{attempt:3,error:{message:"ECONNREFUSED"}} };
+  const session = { time:{busy:2,idle:1} };
+  const messages = [last];
+  const api = {get:()=>session,message:{list:()=>messages},form:{list:()=>[]},permission:{list:()=>[]}};
+  const ctx = {ui:{router:{current:()=>({type:"session",sessionID:"one"})}},data:{session:api}};
+  assert.equal(sample(ctx).phase,"Retrying");
+  assert.ok(!JSON.stringify(sample(ctx)).includes("ECONNREFUSED"));
+  api.permission.list = ()=>[{}];
+  assert.equal(sample(ctx).phase,"Permission");
+  api.permission.list = ()=>[];
+  messages.push({type:"assistant"});
+  assert.equal(sample(ctx).phase,"Working");
+  session.time.idle=3;
+  session.outcome="failed";
+  assert.equal(sample(ctx).phase,"Error");
+});

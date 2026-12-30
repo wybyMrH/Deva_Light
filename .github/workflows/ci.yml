@@ -55,6 +55,8 @@ jobs:
           node --check src/drawer.js
           node --check src/settings.js
           node --check src/agents.js
+          node --check src/retry.js
+          node --check src/hover.js
           node --check src/icons.js
           node --test collector/tests/*.mjs
 
@@ -72,6 +74,7 @@ jobs:
 
       - name: Build standalone WSL collector
         run: |
+          sudo apt-get install -y musl-tools
           rustup target add x86_64-unknown-linux-musl
           cargo build --release --locked -p deva-collector --target x86_64-unknown-linux-musl
       - uses: actions/upload-artifact@v4

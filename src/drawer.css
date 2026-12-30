@@ -1,4 +1,4 @@
-#drawer { flex-shrink:0; align-self:flex-start; }
+#drawer { margin:6px 0 0 8px;flex-shrink:0; align-self:flex-start; }
 .session-drawer {
   width:260px; max-height:320px; overflow:hidden; background:var(--paper);
   color:var(--ink); font-size:13px; border-radius:12px; border:1px solid var(--line);
@@ -47,3 +47,28 @@
 .session-badge.hidden {
   display: none;
 }
+
+.session-drawer.projects {width:228px;color-scheme:light}
+.projects .drawer-header {height:40px;padding:0 10px 0 16px}
+.projects .drawer-content {
+  position:relative;max-height:164px;
+  overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+  scrollbar-color:#b6d2c8 transparent;
+}
+.project-row {height:38px;display:flex;align-items:center;border-radius:8px;cursor:default;transition:background .15s}
+.project-row:hover,.project-row:focus-within,.project-row:has([aria-expanded=true]) {background:var(--wash)}
+.project-row button {background:transparent;color:inherit;border:0;font:inherit;height:100%}
+.project-row button:enabled {cursor:pointer}
+.project-row button:focus-visible {outline-offset:-2px;border-radius:7px}
+.project-indicator {width:32px;flex:none;display:grid;place-items:center}
+.project-indicator::before {content:"";width:9px;height:9px;border-radius:50%;background:#df7069}
+.project-indicator.status-working::before {background:#21a975}
+.project-indicator.status-waiting::before {background:#e4a124}
+.project-indicator.retrying::before,.session-status.retrying {
+  background:linear-gradient(90deg,#df5149 50%,#21a975 50%);
+}
+.project-name {min-width:0;flex:1;text-align:left;margin-right:10px;white-space:nowrap;overflow:hidden}
+.project-name span,.light-label span {display:inline-block;white-space:nowrap;vertical-align:middle}
+.project-agents {margin:3px 10px 5px 15px;padding-left:16px;border-left:1px solid #bfdcd1;font-size:12px;line-height:26px;color:var(--muted);animation:drawer-in .16s ease-out}
+.project-agents div {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-agents strong {font-size:11px;color:var(--mint)}

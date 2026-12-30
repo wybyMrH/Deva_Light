@@ -84,6 +84,7 @@ pub struct Observation {
     pub source: &'static str,
     pub disconnected: bool,
     pub interrupted: bool,
+    pub retrying: bool,
     #[serde(skip)]
     pub quiet: bool,
 }
