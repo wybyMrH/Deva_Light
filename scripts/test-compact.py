@@ -56,7 +56,17 @@ with sync_playwright() as pw:
         const text=e.querySelectorAll(".project-name span")[1];
         return Math.abs(e.offsetWidth-text.offsetWidth-48)<=1;
     }""")
-    page.locator(".project-indicator.retrying").click()
+    alert = page.locator(".project-indicator.retrying")
+    colors = alert.evaluate("""el=>{
+        const pulse=el.getAnimations({subtree:true}).find(a=>a.animationName==='retry-colors');
+        pulse.pause();
+        return [0,800].map(t=>{
+          pulse.currentTime=t;
+          return getComputedStyle(el,'::before').backgroundColor;
+        });
+    }""")
+    assert colors == ["rgb(223, 81, 73)", "rgb(33, 169, 117)"]
+    alert.click()
     assert page.locator(".project-indicator.retrying").count() == 0
     for n, height in [(4,156),(1,76),(0,76),(2,92)]:
         page.evaluate("n=>count(n)", n)

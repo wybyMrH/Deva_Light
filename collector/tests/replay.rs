@@ -216,16 +216,41 @@ fn codex_log_retry_requires_matching_turn_and_expires_on_progress() {
     let path = root.0.join("logs_2.sqlite");
     let db = rusqlite::Connection::open(&path).unwrap();
     db.execute_batch("CREATE TABLE logs(id INTEGER PRIMARY KEY,ts INTEGER,ts_nanos INTEGER,level TEXT,target TEXT,thread_id TEXT,feedback_log_body TEXT)").unwrap();
-    let check = |value: &str, at: u64| {
-        db.execute("INSERT INTO logs VALUES(NULL,?,?, 'WARN','codex_core::responses_retry','same',?)",
-            rusqlite::params![at/1000,at%1000*1000000,format!("stream connection failed; waiting to retry turn_id={value} error=Connection failed retry_delay=5s")]).unwrap();
+    let check = |prefix: &str, value: &str, at: u64| {
+        db.execute(
+            "INSERT INTO logs VALUES(NULL,?,?, 'WARN','codex_core::responses_retry','same',?)",
+            rusqlite::params![
+                at / 1000,
+                at % 1000 * 1000000,
+                format!("{prefix} turn_id={value} error=Connection failed retry_delay=5s")
+            ],
+        )
+        .unwrap();
         let mut rows = scanner.sessions();
         deva_collector::retries::RetryLog::default().apply(&path, &scanner, &mut rows);
         rows[0].phase.clone()
     };
-    assert_eq!(check("wrong", deva_collector::now()), Phase::Working);
-    assert_eq!(check(turn, deva_collector::now() - 60000), Phase::Working);
-    assert_eq!(check(turn, deva_collector::now() - 1000), Phase::Retrying);
+    assert_eq!(
+        check("waiting to retry", "wrong", deva_collector::now()),
+        Phase::Working
+    );
+    assert_eq!(
+        check("waiting to retry", turn, deva_collector::now() - 60000),
+        Phase::Working
+    );
+    assert_eq!(
+        check("waiting to retry", turn, deva_collector::now() - 1000),
+        Phase::Retrying
+    );
+    db.execute("DELETE FROM logs", []).unwrap();
+    assert_eq!(
+        check(
+            "retrying response stream",
+            turn,
+            deva_collector::now() - 30000
+        ),
+        Phase::Retrying
+    );
     root.write(
         "a",
         "{\"type\":\"event_msg\",\"payload\":{\"type\":\"agent_message\"}}\n",

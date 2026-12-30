@@ -96,3 +96,14 @@ body.compact {padding:8px 10px 10px}
 .project-agents {margin:2px 6px 4px 14px;padding-left:15px;border-left:1px solid #bfdcd1;font-size:13px;line-height:24px;color:var(--muted);animation:drawer-in .16s ease-out}
 .project-agents div {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .project-agents strong {font-size:11px;color:var(--mint)}
+
+@media (prefers-reduced-motion:no-preference) {
+  .project-indicator.retrying::before,.session-status.retrying {
+    background:none;
+    animation:retry-colors 1.4s ease-in-out infinite;
+  }
+}
+@keyframes retry-colors {
+  0%,40%,100% {background-color:#df5149}
+  50%,90% {background-color:#21a975}
+}

@@ -58,7 +58,43 @@ cat > "$tmp"
 chmod 700 "$tmp"
 "$tmp" --install
 if test -f collector; then cp -p collector collector.prev; fi
+mv -f "$tmp" collector
+rm -f .keep-version"#;
+// Only migrate unmodified release components. Never register a new plugin,
+// rewrite a user configuration, or undo a manual rollback on startup.
+const LEGACY: &str = r#"set -eu
+cd "$HOME/.local/share/deva-light"
+test ! -e .keep-version
+test ! -L collector && test ! -L opencode || exit 1
+case "$(sha256sum collector opencode/tui.js | cut -d' ' -f1 | paste -sd:)" in
+  1274ba3c0cb24ea4514aab674d536aee6246335123c360c805c7ac453a02136a:c5bcf9d8b5bd6197562c571f7acc4d183f4d313dfd3bd906f4ea28282eabafd9|\
+  ab3008c6dca1608f19ef671b1a3dcc7340719601968020b94551bd925d0e94e2:10953c1f9f70f1724f2ab78ddbcf01a6370817d107666cbf30c841d9166bdbcc) ;;
+  *) exit 1 ;;
+esac"#;
+const REFRESH: &str = r#"umask 077
+tmp=$(mktemp ./stage.XXXXXXXX)
+trap 'rm -f "$tmp" "$tmp.prev"' EXIT
+cat > "$tmp"
+chmod 700 "$tmp"
+cp -p collector "$tmp.prev"
+mv -f "$tmp.prev" collector.prev
+"$tmp" --refresh-plugin
 mv -f "$tmp" collector"#;
+
+fn migrate(d: &str, resource: &std::path::Path) {
+    if !crate::config::load_app_config().auto_update_enabled
+        || !shell(d, LEGACY)
+            .output()
+            .is_ok_and(|out| out.status.success())
+    {
+        return;
+    }
+    let script = format!("{LEGACY}\n{REFRESH}");
+    if let Err(error) = run_component(d, &script, Some(resource)) {
+        crate::logging::log_warn("wsl", format!("采集器升级失败，保留现有监听方式。{error}"));
+    }
+}
+
 const REMOVE: &str = r#"cd "$HOME/.local/share/deva-light" && ./collector --uninstall"#;
 pub fn configure(d: &str, action: &str, resource: PathBuf) -> Result<(), String> {
     if !running().iter().any(|n| n == d) {
@@ -68,11 +104,21 @@ pub fn configure(d: &str, action: &str, resource: PathBuf) -> Result<(), String>
         "install" => INSTALL,
         "remove" => REMOVE,
         "rollback" => {
-            r#"cd "$HOME/.local/share/deva-light" && ./collector.prev --install && mv -f collector.prev collector"#
+            r#"cd "$HOME/.local/share/deva-light" && ./collector.prev --install && mv -f collector.prev collector && touch .keep-version"#
         }
         _ => return Err("未知操作".into()),
     };
-    let data = if action == "install" {
+    run_component(
+        d,
+        script,
+        (action == "install").then_some(resource.as_path()),
+    )?;
+    RESTART.lock().unwrap().insert(d.into(), action != "remove");
+    Ok(())
+}
+
+fn run_component(d: &str, script: &str, resource: Option<&std::path::Path>) -> Result<(), String> {
+    let data = if let Some(resource) = resource {
         std::fs::read(resource.join("wsl/deva-collector"))
             .or_else(|_| std::fs::read(resource.join("deva-collector")))
             .map_err(|_| "缺少 deva-collector 资源，请使用完整 Windows 安装包")?
@@ -96,10 +142,9 @@ pub fn configure(d: &str, action: &str, resource: PathBuf) -> Result<(), String>
                 .collect::<String>()
         ));
     }
-    RESTART.lock().unwrap().insert(d.into(), action != "remove");
     Ok(())
 }
-pub fn start(aggregator: Arc<StateAggregator>) {
+pub fn start(aggregator: Arc<StateAggregator>, resource: Option<PathBuf>) {
     thread::spawn(move || {
         let mut workers = HashMap::<String, thread::JoinHandle<()>>::new();
         loop {
@@ -107,7 +152,13 @@ pub fn start(aggregator: Arc<StateAggregator>) {
             for d in running() {
                 workers.entry(d.clone()).or_insert_with(|| {
                     let a = aggregator.clone();
-                    thread::spawn(move || supervise(d, &a))
+                    let dir = resource.clone();
+                    thread::spawn(move || {
+                        if let Some(dir) = dir {
+                            migrate(&d, &dir);
+                        }
+                        supervise(d, &a)
+                    })
                 });
             }
             thread::sleep(Duration::from_secs(5));

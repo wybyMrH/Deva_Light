@@ -442,8 +442,7 @@ body {
 .overflow-name {text-align:left}
 @media (prefers-reduced-motion:no-preference) {
   .overflow-name span {animation:read-name var(--duration) ease-in-out infinite alternate}
-  .traffic-light.retrying .lamp.on,.tool-chip.retrying,.project-indicator.status-error::before,
-  .project-indicator.retrying::before,.session-status.retrying {animation:retry-pulse 1.2s ease-in-out infinite}
+  .traffic-light.retrying .lamp.on,.tool-chip.retrying,.project-indicator.status-error::before {animation:retry-pulse 1.2s ease-in-out infinite}
 }
 .tool-chip.retrying {box-shadow:0 0 0 1px #ef655e}
 @keyframes retry-pulse {50% {opacity:.35}}

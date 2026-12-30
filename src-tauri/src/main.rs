@@ -287,7 +287,7 @@ fn main() {
                 .start(Arc::clone(&aggregator), &app_config)
                 .map_err(std::io::Error::other)?;
             #[cfg(windows)]
-            deva_light::wsl_collector::start(aggregator.clone());
+            deva_light::wsl_collector::start(aggregator.clone(), app.path().resource_dir().ok());
             deva_light::codex_watcher::start_codex_watcher(Arc::clone(&aggregator))?;
             deva_light::claude_watcher::start_claude_watcher(Arc::clone(&aggregator));
             deva_light::cursor_watcher::start_cursor_watcher(Arc::clone(&aggregator));

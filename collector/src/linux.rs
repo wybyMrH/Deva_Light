@@ -23,6 +23,12 @@ fn atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     result
 }
+fn write_plugin(plugin: &Path) -> io::Result<()> {
+    fs::create_dir_all(plugin)?;
+    atomic(&plugin.join("package.json"),br#"{"name":"deva-light-opencode","type":"module","version":"0.3.2","exports":{"./tui":"./tui.js"}}"#)?;
+    atomic(&plugin.join("tui.js"), include_bytes!("../tui.js"))?;
+    Ok(())
+}
 fn configure(home: &Path, base: &Path, install: bool) -> io::Result<()> {
     let config = home.join(".config/opencode/cli.json");
     let plugin = base.join("opencode");
@@ -55,9 +61,7 @@ fn configure(home: &Path, base: &Path, install: bool) -> io::Result<()> {
         }
     }
     if install {
-        fs::create_dir_all(&plugin)?;
-        atomic(&plugin.join("package.json"),br#"{"name":"deva-light-opencode","type":"module","version":"0.3.2","exports":{"./tui":"./tui.js"}}"#)?;
-        atomic(&plugin.join("tui.js"), include_bytes!("../tui.js"))?;
+        write_plugin(&plugin)?;
         fs::create_dir_all(config.parent().unwrap())?;
     }
     if original.is_some() || install {
@@ -69,6 +73,7 @@ fn configure(home: &Path, base: &Path, install: bool) -> io::Result<()> {
             plugin.join("tui.js"),
             base.join("collector"),
             base.join("collector.prev"),
+            base.join(".keep-version"),
         ] {
             if p.exists() {
                 fs::remove_file(p)?
@@ -89,6 +94,7 @@ pub fn run() -> io::Result<()> {
     fs::create_dir_all(&base)?;
     fs::set_permissions(&base, Permissions::from_mode(0o700))?;
     match env::args().nth(1).as_deref() {
+        Some("--refresh-plugin") => return write_plugin(&base.join("opencode")),
         Some("--install") => return configure(&home, &base, true),
         Some("--uninstall") => return configure(&home, &base, false),
         _ => {}

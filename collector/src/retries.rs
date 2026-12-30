@@ -51,12 +51,19 @@ impl RetryLog {
             return Ok(());
         }
         // Bound the first scan. Exclude prompts, tool results and unrelated log lines.
-        let mut query = db.prepare("SELECT thread_id, ts*1000+ts_nanos/1000000,
-            substr(feedback_log_body, instr(feedback_log_body,'waiting to retry turn_id=')+length('waiting to retry turn_id='),36),
-            substr(feedback_log_body, instr(feedback_log_body,'retry_delay=')+length('retry_delay='),12)
-            FROM logs WHERE id > ? AND id <= ? AND level='WARN' AND thread_id IS NOT NULL
-            AND target='codex_core::responses_retry'
-            AND instr(feedback_log_body,'waiting to retry turn_id=')>0 ORDER BY id")?;
+        let mut query = db.prepare(
+            "WITH retries AS (
+              SELECT id,thread_id,ts*1000+ts_nanos/1000000 AS at,
+                CASE WHEN instr(feedback_log_body,'waiting to retry turn_id=')>0
+                     THEN substr(feedback_log_body,instr(feedback_log_body,'waiting to retry turn_id=')+length('waiting to retry turn_id='))
+                     WHEN instr(feedback_log_body,'retrying response stream turn_id=')>0
+                     THEN substr(feedback_log_body,instr(feedback_log_body,'retrying response stream turn_id=')+length('retrying response stream turn_id='))
+                END AS details
+              FROM logs WHERE id > ? AND id <= ? AND level='WARN' AND thread_id IS NOT NULL
+                AND target='codex_core::responses_retry')
+             SELECT thread_id,at,substr(details,1,36),
+                CASE WHEN instr(details,'delay=')>0 THEN substr(details,instr(details,'delay=')+6,12) ELSE '' END
+             FROM retries WHERE details IS NOT NULL ORDER BY id")?;
         let mut rows = query.query([self.cursor.max(end - 8192), end])?;
         while let Some(row) = rows.next()? {
             let at: u64 = row.get(1)?;
@@ -65,7 +72,9 @@ impl RetryLog {
                 .split_once('s')
                 .and_then(|(s, _)| s.parse::<f64>().ok())
                 .unwrap_or(5.);
-            let until = at.saturating_add((seconds.clamp(0., 300.) * 1000.) as u64 + 15000);
+            // A retry delay is followed by the request timeout. Do not flash
+            // again between attempts while the same outage is ongoing.
+            let until = at.saturating_add((seconds.clamp(0., 300.) * 1000.) as u64 + 45000);
             if at <= time + 1000 && until > time {
                 self.warnings.insert(row.get(0)?, (row.get(2)?, at, until));
             }
