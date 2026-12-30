@@ -5,7 +5,7 @@
 }
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
   font-family:var(--ui-font);
   background: transparent;
   --hit-test-bg: transparent;
@@ -43,7 +43,7 @@ body {
   background: var(--hit-test-bg);
 }
 
-[hidden] {
+.origin-chip.hidden, [hidden] {
   display: none !important;
 }
 
@@ -107,7 +107,7 @@ body {
   gap: 6px;
   padding: 14px 8px 16px;
   border-radius: 8px;
-  background:linear-gradient(#31403f,#192524);
+  background:var(--mist);
   box-shadow:
     0 6px 14px rgba(0, 0, 0, 0.32),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -181,7 +181,6 @@ body {
 .tool-chip.status-waiting {
   border-color: rgba(251, 191, 36, 0.95);
   box-shadow: 0 0 6px rgba(251, 191, 36, 0.55);
-  animation: waiting-chip-glow 2.4s ease-in-out infinite;
 }
 
 .tool-chip.status-working {
@@ -213,30 +212,6 @@ body {
 
 .lamp-icon.cursor {
   color: #ddd6fe;
-}
-
-.traffic-light.origin-local .light-housing {
-  box-shadow:
-    0 6px 14px rgba(0, 0, 0, 0.32),
-    inset 0 0 0 2px rgba(96, 165, 250, 0.42);
-}
-
-.traffic-light.origin-wsl .light-housing {
-  box-shadow:
-    0 6px 14px rgba(0, 0, 0, 0.32),
-    inset 0 0 0 2px rgba(52, 211, 153, 0.5);
-}
-
-.traffic-light.origin-ssh .light-housing {
-  box-shadow:
-    0 6px 14px rgba(0, 0, 0, 0.32),
-    inset 0 0 0 2px rgba(251, 146, 60, 0.55);
-}
-
-.traffic-light.origin-remote .light-housing {
-  box-shadow:
-    0 6px 14px rgba(0, 0, 0, 0.32),
-    inset 0 0 0 2px rgba(167, 139, 250, 0.55);
 }
 
 .lamp {
@@ -308,7 +283,6 @@ body {
     0 0 14px rgba(251, 191, 36, 0.55),
     0 0 28px rgba(251, 191, 36, 0.28);
   opacity: 1;
-  animation: waiting-glow 2.4s ease-in-out infinite;
 }
 
 .lamp.green.on {
@@ -333,16 +307,10 @@ body {
   display:block;
   white-space:nowrap;
   background: var(--hit-test-bg);
-  text-shadow:
-    -1px -1px 0 rgba(0, 0, 0, 0.95),
-    0 -1px 0 rgba(0, 0, 0, 0.95),
-    1px -1px 0 rgba(0, 0, 0, 0.95),
-    -1px 0 0 rgba(0, 0, 0, 0.95),
-    1px 0 0 rgba(0, 0, 0, 0.95),
-    -1px 1px 0 rgba(0, 0, 0, 0.95),
-    0 1px 0 rgba(0, 0, 0, 0.95),
-    1px 1px 0 rgba(0, 0, 0, 0.95),
-    0 2px 4px rgba(0, 0, 0, 0.85);
+  background:var(--paper);
+  border-radius:5px;
+  color:var(--ink);
+  padding:2px 0;
 }
 
 .light-label:active {
@@ -358,38 +326,6 @@ body {
 .menu button.menu-close {color:var(--muted);margin-bottom:4px}
 .menu button.destructive {color:#b74a43;margin-top:4px}
 .menu button.destructive:hover {background:#fff1ef}
-
-@keyframes waiting-glow {
-  0%,
-  100% {
-    opacity: 0.82;
-    box-shadow:
-      0 0 12px rgba(251, 191, 36, 0.45),
-      0 0 22px rgba(251, 191, 36, 0.2);
-    filter: brightness(0.95);
-  }
-
-  50% {
-    opacity: 1;
-    box-shadow:
-      0 0 18px rgba(251, 191, 36, 0.88),
-      0 0 36px rgba(251, 191, 36, 0.42);
-    filter: brightness(1.08);
-  }
-}
-
-@keyframes waiting-chip-glow {
-  0%,
-  100% {
-    box-shadow: 0 0 4px rgba(251, 191, 36, 0.4);
-    opacity: 0.88;
-  }
-
-  50% {
-    box-shadow: 0 0 10px rgba(251, 191, 36, 0.85);
-    opacity: 1;
-  }
-}
 
 @keyframes error-red-flash {
   0%,
@@ -450,3 +386,14 @@ body {
   0%,15% {transform:translateX(0)}
   85%,100% {transform:translateX(var(--distance))}
 }
+
+.traffic-light .light-housing {
+  box-shadow:inset 0 0 0 1px var(--line),0 3px 9px #18273824;
+}
+.traffic-light .lamp:not(.on) {
+  background:var(--line);opacity:.8;box-shadow:inset 0 1px 3px #27334620;
+}
+.traffic-light :is(.origin-chip,.tool-chip,.session-badge) {
+  color:var(--ink);background:var(--wash);box-shadow:0 1px 4px #23384921;
+}
+.traffic-light .origin-chip {border-color:var(--line)}

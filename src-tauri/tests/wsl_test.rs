@@ -38,6 +38,26 @@ fn project_merges_tools_but_not_distros_and_handles_reconnect() {
     f.codex[0].phase = Phase::Error;
     a.sync_wsl("Ubuntu", &f, false, false, &mut prev);
     assert_eq!(a.get_lights()[0].status, Status::Waiting);
+    let pending = || {
+        a.get_lights()[0]
+            .sessions
+            .iter()
+            .find_map(|s| s.pending_action.clone())
+            .unwrap()
+    };
+    let original = pending();
+    f.opencode[0].subagents.push(deva_collector::SubagentRef {
+        id: "child".into(),
+        parent_id: "same".into(),
+        name: "helper".into(),
+        started_at_ms: 2,
+    });
+    a.sync_wsl("Ubuntu", &f, false, false, &mut prev);
+    assert_eq!(pending(), original);
+    f.opencode[0].at = 3;
+    a.sync_wsl("Ubuntu", &f, false, false, &mut prev);
+    assert_ne!(pending().action_id, original.action_id);
+    assert_eq!(pending().created_at_ms, 3);
     a.sync_wsl("Debian", &f, false, true, &mut HashMap::new());
     assert_eq!(a.get_lights().len(), 2);
     let off = Snapshot {

@@ -164,13 +164,14 @@ impl StateAggregator {
                     } else {
                         (PendingActionKind::PermissionRequest, "等待权限审批")
                     };
-                    Some(PendingActionSummary::new(
+                    Some(PendingActionSummary::at(
                         provider,
                         &id,
                         kind,
                         title,
                         vec![UserDecisionKind::OpenProvider],
                         120_000,
+                        event.at as i64,
                     ))
                 } else {
                     None

@@ -2,9 +2,9 @@ use deva_light::aggregator::StateAggregator;
 use deva_light::cache_cleanup::CacheCleanupReport;
 use deva_light::codex_paths::{codex_session_root_summary, format_paths};
 use deva_light::config::{
-    ensure_http_token, get_config_dir, get_config_path, get_lock_path, get_log_path,
+    edit_ui, ensure_http_token, get_config_dir, get_config_path, get_lock_path, get_log_path,
     get_runtime_path, load_app_config, load_runtime_config, refresh_config_cache, save_app_config,
-    DisplayMode,
+    DisplayMode, Theme,
 };
 use deva_light::hook_installer::{
     check_hooks_installed, install_cursor_hooks_with_resource_dir, install_hooks_with_resource_dir,
@@ -105,7 +105,6 @@ pub struct AppConfigUpdate {
     pub notify_on_done: Option<bool>,
     pub done_light_auto_dismiss: Option<bool>,
     pub codex_manual_paths: Option<Vec<String>>,
-    pub display_mode: Option<String>,
     pub remote_ssh_targets: Option<Vec<SshRemoteTargetView>>,
     pub remote_codex_via_ssh: Option<bool>,
     pub origin_aliases: Option<Vec<OriginAliasView>>,
@@ -119,6 +118,10 @@ pub struct AppConfigUpdate {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiConfigView {
+    pub theme: Theme,
+    pub taskbar_supported: bool,
+    pub taskbar_snap_enabled: bool,
+    pub taskbar_docked: bool,
     pub display_mode: String,
 }
 
@@ -242,17 +245,52 @@ pub fn get_app_config() -> AppConfigView {
 pub fn get_ui_config() -> UiConfigView {
     let config = load_app_config();
     UiConfigView {
+        theme: config.theme,
+        taskbar_supported: cfg!(windows),
+        taskbar_snap_enabled: config.taskbar_snap_enabled,
+        taskbar_docked: cfg!(windows) && config.taskbar_docked,
         display_mode: display_mode_to_string(&config.display_mode),
     }
 }
 
 #[tauri::command]
-pub fn set_display_mode(app: AppHandle, mode: String) -> Result<(), String> {
-    let mut config = load_app_config();
-    config.display_mode = parse_display_mode(&mode)?;
-    save_app_config(&config).map_err(|error| error.to_string())?;
-    let _ = app.emit("config-changed", get_ui_config());
-    Ok(())
+pub fn set_display_mode(app: AppHandle, mode: String) -> Result<UiConfigView, String> {
+    let mode = parse_display_mode(&mode)?;
+    edit_ui(|config| config.display_mode = mode).map_err(|e| e.to_string())?;
+    publish_ui(&app)
+}
+
+fn publish_ui(app: &AppHandle) -> Result<UiConfigView, String> {
+    let ui = get_ui_config();
+    app.emit("config-changed", &ui).map_err(|e| e.to_string())?;
+    Ok(ui)
+}
+
+#[tauri::command]
+pub fn set_appearance(
+    app: AppHandle,
+    theme: Option<Theme>,
+    snap: Option<bool>,
+) -> Result<UiConfigView, String> {
+    let mut restore = false;
+    edit_ui(|c| {
+        if let Some(t) = theme {
+            c.theme = t;
+        }
+        if let Some(enabled) = snap {
+            c.taskbar_snap_enabled = enabled;
+            restore = !enabled && c.taskbar_docked;
+            if restore {
+                c.taskbar_docked = false;
+            }
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    if restore {
+        #[cfg(windows)]
+        crate::dock::restore(&app)?;
+    }
+    publish_ui(&app)
 }
 
 #[tauri::command]
@@ -304,9 +342,6 @@ pub fn save_app_config_command(
     }
     if let Some(codex_manual_paths) = update.codex_manual_paths {
         config.codex_session_paths = normalize_codex_manual_paths(codex_manual_paths);
-    }
-    if let Some(display_mode) = update.display_mode.as_deref() {
-        config.display_mode = parse_display_mode(display_mode)?;
     }
     if let Some(remote_ssh_targets) = update.remote_ssh_targets {
         config.remote_ssh_targets = remote_ssh_targets
@@ -435,7 +470,8 @@ pub fn set_always_on_top(
         .get_webview_window("main")
         .ok_or_else(|| "main window not available".to_string())?;
 
-    let pin_window = enabled && aggregator.has_active_lights();
+    let pin_window =
+        load_app_config().taskbar_docked || (enabled && aggregator.has_active_lights());
     apply_main_window_pin(&window, pin_window).map_err(|error| error.to_string())?;
 
     let mut config = load_app_config();
@@ -557,10 +593,13 @@ pub fn get_remote_setup_info(probe_ssh: Option<bool>) -> Result<RemoteSetupInfo,
 
 #[tauri::command]
 pub fn persist_window_position(x: i32, y: i32) -> Result<(), String> {
-    let mut config = load_app_config();
-    config.window_x = x;
-    config.window_y = y;
-    save_app_config(&config).map_err(|error| error.to_string())
+    edit_ui(|c| {
+        if !c.taskbar_docked {
+            c.window_x = x;
+            c.window_y = y;
+        }
+    })
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -726,6 +765,9 @@ pub fn open_news(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn resize_main_window(app: AppHandle, width: f64, height: f64) -> Result<(), String> {
+    if get_ui_config().taskbar_docked {
+        return Ok(());
+    }
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| "main window is not available".to_string())?;
@@ -1075,4 +1117,29 @@ pub fn position_agents(
         .map_err(|e| e.to_string())?;
     panel.show().map_err(|e| e.to_string())?;
     Ok(above)
+}
+
+#[tauri::command]
+pub fn dock_action(
+    app: AppHandle,
+    action: String,
+    width: Option<f64>,
+    height: Option<f64>,
+    ratio: Option<f64>,
+) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        crate::dock::action(
+            &app,
+            &action,
+            width.unwrap_or(162.),
+            height.unwrap_or(34.),
+            ratio.unwrap_or(1.),
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, action, width, height, ratio);
+        Ok(false)
+    }
 }

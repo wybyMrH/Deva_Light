@@ -56,6 +56,8 @@ jobs:
           node --check src/settings.js
           node --check src/agents.js
           node --check src/retry.js
+          node --check src/waiting.js
+          node --check src/theme.js
           node --check src/hover.js
           node --check src/icons.js
           node --test collector/tests/*.mjs

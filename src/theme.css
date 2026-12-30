@@ -1,6 +1,18 @@
+[data-theme=mint],:root {--mist:#edf6f2;--tone:#548c7a;--mint:#286851;--ink:#253932}
+[data-theme=mist] {--mist:#edf3fa;--tone:#6089b5;--mint:#395f89;--ink:#26374b}
+[data-theme=lilac] {--mist:#f3f0fa;--tone:#8a78b7;--mint:#69528f;--ink:#393149}
+[data-theme=apricot] {--mist:#fbf3e9;--tone:#b48659;--mint:#85562e;--ink:#443629}
+[data-theme=pearl] {--mist:#f2f3f5;--tone:#727d8c;--mint:#505d70;--ink:#303843}
+:root,[data-theme] {
+  --paper:color-mix(in srgb,var(--mist) 47%,white);
+  --muted:color-mix(in srgb,var(--ink) 72%,white);
+  --line:color-mix(in srgb,var(--tone) 24%,white);
+  --wash:color-mix(in srgb,var(--tone) 13%,var(--mist));
+}
+:where(body,.card,.sidebar,.menu,.session-drawer,.project-row,.light-housing,.light-label) {
+  transition:background-color 180ms,color 180ms,border-color 180ms;
+}
 :root {
-  --mist:#f3f7f6; --paper:#fcfefd; --ink:#243832; --muted:#60736d;
-  --mint:#267a68; --line:#dfe9e5; --wash:#e2f2ec;
   --ui-font:"Segoe UI Variable","Segoe UI","Microsoft YaHei UI",sans-serif;
   font-family:var(--ui-font);
 }

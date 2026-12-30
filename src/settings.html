@@ -45,7 +45,7 @@
               <label class="row toggle-row">
                 <span>
                   <strong>始终置顶</strong>
-                  <small>仅在有可见灯时置顶，空闲时自动取消</small>
+                  <small>浮窗在任务活跃时置顶，停靠后保持可见</small>
                 </span>
                 <input id="always-on-top" type="checkbox" class="switch" checked />
               </label>
@@ -62,11 +62,19 @@
                   <small>多项目时的灯组布局</small>
                 </span>
                 <div class="segmented" role="group" aria-label="显示模式">
-                  <label><input type="radio" name="display-mode" value="parallel" checked /><span>并行灯组</span></label>
-                  <label><input type="radio" name="display-mode" value="compact" /><span>收纳列表</span></label>
+                  <label><input type="radio" name="display-mode" value="parallel" disabled /><span>并行灯组</span></label>
+                  <label><input type="radio" name="display-mode" value="compact" disabled /><span>收纳列表</span></label>
                 </div>
                 <p class="field-hint">并行：多项目横排，会话显示为灯上小图标。收纳：常驻显示项目列表，超过四行可滚动，点击项目名展开子代理。</p>
               </div>
+              <div class="row stack-row">
+                <strong>外观主题</strong>
+                <div class="themes" role="group" aria-label="外观主题"></div>
+              </div>
+              <label class="row toggle-row" id="snap-row" hidden>
+                <span><strong>任务栏吸附</strong><small>拖到任务栏左侧，预览后松手停靠。拖离即可还原。</small></span>
+                <input id="snap" type="checkbox" class="switch" disabled />
+              </label>
             </article>
 
             <article class="card">

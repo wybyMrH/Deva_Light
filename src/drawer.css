@@ -107,3 +107,34 @@ body.compact {padding:8px 10px 10px}
   0%,40%,100% {background-color:#df5149}
   50%,90% {background-color:#21a975}
 }
+
+.projects .drawer-content {padding-inline:4px;scrollbar-color:var(--line) transparent}
+.projects .drawer-content:has(section:nth-child(5)) {padding-right:0}
+.project-row {margin:0;--indicator:30px}
+.project-name {display:flex;align-items:center;line-height:20px}
+.project-name span {flex:none}
+.projects .drawer-content:has(> section:only-child) .project-row {justify-content:center;padding-right:6px}
+.projects .drawer-content:has(> section:only-child) .project-name {flex:0 1 auto}
+.project-agents {border-color:var(--line)}
+.attention .light-housing,.project-row.attention {
+  outline:2px solid #e8a21b;outline-offset:-2px;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .attention .light-housing,.project-row.attention {animation:attention 1.6s ease-in-out infinite}
+}
+@keyframes attention {50% {outline-color:#e8a21b29}}
+body.docked {padding:0}
+#dock {
+  position:fixed;bottom:0;left:0;width:162px;height:34px;background:var(--mist);
+  color:var(--ink);font:500 15px var(--ui-font);border:1px solid var(--line);padding-right:8px;
+}
+#dock .count {font-size:12px;color:var(--mint);padding-left:6px;cursor:pointer}
+#dock .project-name {cursor:pointer}
+#dock.idle {color:var(--muted)}
+#dock.idle .project-indicator::before {background:var(--tone);opacity:.45}
+.preview #dock {opacity:.75;outline:2px dashed var(--tone);outline-offset:-2px}
+.docked :is(#projects,#menu) {position:fixed;left:5px!important;top:auto!important;bottom:40px}
+@media (prefers-reduced-motion:no-preference) {
+  .docked #projects:not([hidden]),.docked #menu:not([hidden]) {animation:dock-in .16s ease-out}
+}
+@keyframes dock-in {from {opacity:0;transform:translateY(4px)}}

@@ -19,6 +19,9 @@ export function sample(ctx) {
     retrying ? "Retrying" : busy ? "Working" : session.outcome === "failed" ? "Error" :
     ["cancelled", "interrupted"].includes(session.outcome) ? "Interrupted" : "Done";
   const result = { id, cwd: session.location?.directory ?? ctx.location?.directory ?? process.cwd(), phase };
+  // Compare local request IDs only. Never serialize the form or its ID.
+  const request = forms[0] ?? permissions[0];
+  if (request?.id) Object.defineProperty(result, "requestID", {value:request.id});
   if (!busy && !forms.length && !permissions.length) return result;
   const children = [];
   for (const childID of new Set(api.family?.(id) ?? [])) {
@@ -46,7 +49,7 @@ export default Plugin.define({
         if (pending) return;
         const next = sample(ctx);
         const time = Date.now();
-        if (next?.id !== previous?.id || next?.phase !== previous?.phase || next?.cwd !== previous?.cwd) {
+        if (next?.id !== previous?.id || next?.requestID !== previous?.requestID || next?.phase !== previous?.phase || next?.cwd !== previous?.cwd) {
           quiet = next?.id !== previous?.id;
           at = time;
           previous = next;

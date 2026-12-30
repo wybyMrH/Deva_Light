@@ -1,6 +1,6 @@
 :root {
   --bg: var(--mist);
-  --card: #ffffff;
+  --card: var(--paper);
   --border: var(--line);
   --text: var(--ink);
 

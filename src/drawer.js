@@ -1,3 +1,4 @@
+import { pulsing } from "./waiting.js";
 import { groupsFor } from "./hover.js";
 import { flashing, retrying } from "./retry.js";
 
@@ -118,7 +119,10 @@ function createSessionRow(session) {
   if (obs?.disconnected) indicator.className = "session-status status-idle";
   info.append(name,detail);
 
-  if (flashing(session)) {
+  if (session.status === "Waiting") {
+    row.classList.add("is-actionable");
+    row.onclick = () => silenceRequest(session);
+  } else if (flashing(session)) {
     detail.textContent = "正在重连 · 点击确认";
     indicator.classList.add("retrying");
     row.classList.add("is-actionable");
@@ -196,6 +200,25 @@ function acknowledge(sessions) {
   window.dispatchEvent(new CustomEvent("retry-ack", {detail:sessions}));
 }
 
+function silenceRequest(light) {
+  window.dispatchEvent(new CustomEvent("waiting-ack", {detail:light}));
+}
+
+export function updateIndicator(indicator, project) {
+  const alert = retrying(project);
+  const state = {Working:"工作中",Waiting:"点击停止闪烁，仍需在原工具处理",Error:"任务失败",Done:"已完成",Idle:"空闲"};
+  indicator.className = "project-indicator status-" + project.status.toLowerCase() + (alert ? " retrying" : "");
+  indicator.title = alert ? "正在重连 · 点击确认" : state[project.status];
+  indicator.setAttribute("aria-label",indicator.title);
+  const confirmable = isConfirmableStatus(project.status);
+  indicator.setAttribute("aria-disabled", String(!alert && !confirmable));
+  indicator.onclick = () => {
+    if (project.status === "Waiting") silenceRequest(project);
+    else if (alert) acknowledge(project.sessions);
+    else if (confirmable) window.__TAURI__?.core.invoke("confirm_light", {projectId:project.project_id});
+  };
+}
+
 export function collapseAgents() {
   expanded = null;
   numbers.clear();
@@ -205,6 +228,7 @@ export function updateProjects(panel, projects) {
   const content = panel.querySelector(".drawer-content");
   panel.querySelector(".standby").hidden = projects.length > 0;
   content.hidden = !projects.length;
+  const first = content.firstElementChild?.dataset.projectId;
   const previous = new Map([...content.children].map(el => [el.dataset.projectId, el]));
   const scroll = content.scrollTop;
   if (!projects.some(p => p.project_id === expanded)) expanded = null;
@@ -219,18 +243,8 @@ export function updateProjects(panel, projects) {
     if (name.textContent !== label) name.firstElementChild.textContent = label;
     name.title = label;
     measureName(name);
-    const alert = retrying(project);
-    const state = {Working:"工作中",Waiting:"等待操作",Error:"任务失败",Done:"已完成",Idle:"空闲"};
-    indicator.className = "project-indicator status-" + project.status.toLowerCase() + (alert ? " retrying" : "");
-    indicator.title = alert ? "正在重连 · 点击确认" : state[project.status];
-    indicator.setAttribute("aria-label",indicator.title);
-    const confirmable = isConfirmableStatus(project.status) &&
-      !(project.status === "Waiting" && project.sessions?.some(s => s.pending_action || s.pendingAction));
-    indicator.setAttribute("aria-disabled", String(!alert && !confirmable));
-    indicator.onclick = () => {
-      if (alert) acknowledge(project.sessions);
-      else if (confirmable) window.__TAURI__?.core.invoke("confirm_light", {projectId:id});
-    };
+    row.classList.toggle("attention", pulsing(project));
+    updateIndicator(indicator, project);
     const hasAgents = project.sessions?.some(s => s.subagents?.length && !s.observation?.disconnected);
     if (!hasAgents && expanded === id) expanded = null;
     name.setAttribute("aria-disabled", String(!hasAgents));
@@ -270,7 +284,7 @@ export function updateProjects(panel, projects) {
     }
   });
   previous.forEach(item => item.remove());
-  content.scrollTop = scroll;
+  content.scrollTop = first !== projects[0]?.project_id && pulsing(projects[0] || {}) ? 0 : scroll;
 }
 
 function isConfirmableStatus(status) {

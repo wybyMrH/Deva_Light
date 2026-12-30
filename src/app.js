@@ -1,8 +1,10 @@
+import { priority, pulsing, silence, syncWaiting } from "./waiting.js";
 import { acknowledge, flashing, retrying, syncRetries } from "./retry.js";
 import { icon } from "./icons.js";
 import { watchAgents } from "./hover.js";
 import {
   createDrawer,
+  updateIndicator,
   measureName,
   updateProjects,
   collapseAgents,
@@ -27,6 +29,13 @@ const lightElements = new Map();
 let lastWindowSize = { width: 0, height: 0 };
 let resizeFrame = 0;
 let resizeRevision = 0;
+let docked = false, snap = false, expanded = false, preview = false;
+let pressed = false, nativeDrag = false, deferred = false;
+let selection = null, resetSelection;
+const dock = document.getElementById("dock");
+const dockName = dock.querySelector(".project-name");
+const dockCount = dock.querySelector(".count");
+const dockAction = (action, extra = {}) => safeInvoke("dock_action", {action, ...extra});
 const uiConfigReady = loadUiConfig();
 const WINDOW_GUTTER_X = 36;
 const WINDOW_GUTTER_Y = 0;
@@ -58,23 +67,87 @@ tauriEvent?.listen("state-changed", (event) => {
   });
 });
 
-tauriEvent?.listen("config-changed", (event) => {
-  const nextMode = event.payload?.displayMode || "parallel";
-  if (nextMode !== displayMode) {
+function applyUI(config) {
+  if (!config) return;
+  document.documentElement.dataset.theme = config.theme || "mint";
+  snap = config.taskbarSupported && config.taskbarSnapEnabled;
+  const nextMode = config.displayMode || "parallel";
+  if (nextMode !== displayMode || docked !== !!config.taskbarDocked) {
+    docked = !!config.taskbarDocked;
     displayMode = nextMode;
+    lastWindowSize = {};
+    expanded = false;
+    selection = null;
     collapseAgents();
     hideMenu();
     hover.close();
     hideDrawer();
   }
-  void uiConfigReady.then(() => render());
+}
+tauriEvent?.listen("config-changed", ({payload}) => {
+  void uiConfigReady.then(() => { applyUI(payload); render(); });
+});
+tauriEvent?.listen("dock-preview", ({payload}) => {
+  preview = payload;
+  document.body.classList.toggle("preview", preview);
+  render();
+});
+tauriEvent?.listen("dock-end", ({payload}) => {
+  nativeDrag = pressed = preview = false;
+  document.body.classList.remove("preview");
+  applyUI(payload);
+  lastWindowSize = {};
+  render();
+});
+window.addEventListener("waiting-ack", ({detail}) => {
+  silence(detail);
+  render();
 });
 
+function toggleDock() {
+  expanded = !expanded;
+  if (!expanded) collapseAgents();
+  render();
+}
+dockName.onclick = dockCount.onclick = toggleDock;
+dock.oncontextmenu = event => {
+  event.preventDefault();
+  expanded = false;
+  render();
+  showAppMenu(event);
+};
+dock.onwheel = event => {
+  if (lights.length < 2 || !event.deltaY) return;
+  const order = priority(lights,true);
+  const index = Math.max(0,order.findIndex(p => p.project_id === selection));
+  selection = order[(index + Math.sign(event.deltaY) + order.length) % order.length].project_id;
+  clearTimeout(resetSelection);
+  resetSelection = setTimeout(() => { selection = null; render(); },8000);
+  render();
+};
+function renderDock() {
+  const first = priority(lights,true)[0];
+  if (first?.status === "Waiting" && dock.dataset.first !== first.project_id) selection = null;
+  dock.dataset.first = first?.project_id || "";
+  const project = lights.find(p => p.project_id === selection) || first;
+  const name = project?.project_label || project?.project_id || "Deva Light";
+  if (dockName.textContent !== name) dockName.firstElementChild.textContent = name;
+  dockName.title = name + " · 点击查看项目 · 滚轮切换";
+  dockName.setAttribute("aria-expanded",String(expanded));
+  dockCount.hidden = lights.length < 2;
+  dockCount.textContent = "+" + (lights.length - 1);
+  const indicator = dock.querySelector(".project-indicator");
+  updateIndicator(indicator, project || {status:"Idle"});
+  dock.classList.toggle("idle", !project);
+  dock.classList.toggle("attention", !!project && pulsing(project));
+  measureName(dockName);
+}
+
 function closeOverlays() {
-  if (!projects.hidden) {
-    collapseAgents();
-    updateProjects(projects, lights);
-  }
+  pressed = false;
+  expanded = false;
+  collapseAgents();
+  render();
   if (!menu.hidden) hideMenu();
   if (isDrawerOpen()) hideDrawer();
 }
@@ -120,6 +193,7 @@ let suppressClick = false;
 let pendingDrag = null;
 
 document.addEventListener("pointerdown", async (event) => {
+  pressed = event.button === 0 && !!event.target.closest(".project-row,.traffic-light");
   suppressClick = false;
   if (event.button === 0 && !menu.hidden && projects.contains(event.target)) {
     hideMenu();
@@ -128,8 +202,8 @@ document.addEventListener("pointerdown", async (event) => {
   }
   if (!shouldStartDrag(event)) return;
 
-  // Standby: native drag on pointerdown. Project lights: defer so clicks still work.
-  if (event.target.closest(".traffic-light--app")) {
+  // With snapping enabled, only a deliberate drag should dock the window.
+  if (!snap && event.target.closest(".traffic-light--app")) {
     await beginWindowDrag(event);
     return;
   }
@@ -140,7 +214,7 @@ document.addEventListener("pointerdown", async (event) => {
     startY: event.screenY,
   };
   try {
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    event.target.setPointerCapture?.(event.pointerId);
   } catch {}
 });
 
@@ -179,11 +253,14 @@ document.addEventListener("pointermove", async (event) => {
   } catch {}
 });
 
-document.addEventListener("pointerup", async (event) => {
-  if (pendingDrag && event.pointerId === pendingDrag.pointerId) {
-    pendingDrag = null;
-  }
-
+function releasePointer() {
+  pressed = false;
+  pendingDrag = null;
+  if (deferred) setTimeout(render,0);
+}
+document.addEventListener("pointercancel", releasePointer);
+document.addEventListener("pointerup", releasePointer);
+document.addEventListener("pointerup", async () => {
   if (isDragging) {
     try {
       const pos = await currentWindow?.outerPosition();
@@ -198,6 +275,15 @@ document.addEventListener("pointerup", async (event) => {
 });
 
 async function beginWindowDrag(event) {
+  if (snap) {
+    expanded = false;
+    collapseAgents();
+    nativeDrag = true;
+    hover.close();
+    if (await dockAction("drag", {ratio:window.devicePixelRatio})) return;
+    nativeDrag = false;
+  }
+  releasePointer();
   try {
     await currentWindow?.startDragging?.();
     return;
@@ -221,7 +307,7 @@ function isRedStatus(status) {
 }
 
 function isConfirmableStatus(status) {
-  return status === "Error" || status === "Waiting" || status === "Done";
+  return status === "Error" || status === "Done";
 }
 
 function toggleSessionDrawer(projectId, lightState) {
@@ -242,12 +328,21 @@ function toggleSessionDrawer(projectId, lightState) {
 }
 
 function render() {
+  if (pressed && !nativeDrag) {
+    deferred = true;
+    return;
+  }
+  deferred = false;
+  syncWaiting(lights);
   syncRetries(lights);
-  const compact = displayMode === "compact";
-  projects.hidden = !compact;
+  const compact = docked || preview || displayMode === "compact";
+  document.body.classList.toggle("docked", docked || preview);
+  dock.hidden = !(docked || preview);
+  if (!dock.hidden) renderDock();
+  projects.hidden = preview || (docked ? !expanded : !compact);
   container.hidden = compact;
   document.body.classList.toggle("compact", compact);
-  if (compact) updateProjects(projects, lights);
+  if (!projects.hidden) updateProjects(projects, priority(lights));
   const displayLights = compact ? [] : lights;
   const visibleProjectIds = new Set(displayLights.map((light) => light.project_id));
   appHandle.hidden = compact || lights.length > 0;
@@ -303,6 +398,7 @@ function render() {
 
 function showAppMenu(event) {
   showMenu(event.clientX, event.clientY, [
+    ...(docked ? [["取消停靠", () => dockAction("detach")]] : []),
     ["刷新状态", () => reconcileLights()],
     ["休息一下", () => safeInvoke("open_news")],
     ["设置", () => safeInvoke("open_settings", { panel: null })],
@@ -333,6 +429,7 @@ function showProjectMenu(event, projectId) {
   showMenu(event.clientX, event.clientY, [
     ["打开", () => safeInvoke("open_project", { projectId })],
     ["复制路径", () => copyProjectPath(projectId)],
+    ...(docked ? [["取消停靠", () => dockAction("detach")]] : []),
     ["刷新状态", () => reconcileLights()],
     ["休息一下", () => safeInvoke("open_news")],
     ["设置", () => safeInvoke("open_settings")],
@@ -363,6 +460,11 @@ function createProjectLight(lightState) {
     const status = root.dataset.status;
     const sessions = root.lightState?.sessions || [];
 
+    if (status === "Waiting" && event.target.closest(".lamp.yellow.on")) {
+      silence(root.lightState);
+      render();
+      return;
+    }
     if (retrying(root.lightState) && event.target.closest(".lamp.on")) {
       event.stopPropagation();
       acknowledge(sessions);
@@ -478,6 +580,7 @@ function sessionsWithAgents(light) { return light.sessions?.some(s => s.subagent
 
 function updateProjectLight(root, lightState) {
   root.lightState = lightState;
+  root.classList.toggle("attention", pulsing(lightState));
   root.dataset.projectId = lightState.project_id;
   root.dataset.status = lightState.status;
   const alert = retrying(lightState);
@@ -491,7 +594,7 @@ function updateProjectLight(root, lightState) {
   root.classList.add(`origin-${String(origin).toLowerCase()}`);
   root.classList.toggle(
     "is-actionable",
-    alert || isConfirmableStatus(lightState.status),
+    lightState.status === "Waiting" || alert || isConfirmableStatus(lightState.status),
   );
 
   const label = root.querySelector(".light-label");
@@ -611,6 +714,11 @@ function updateSessionChips(root, sessions) {
     if (isInteractive) {
       chip.addEventListener("click", (event) => {
         event.stopPropagation();
+        if (session.status === "Waiting") {
+          silence(session);
+          render();
+          return;
+        }
         if (flashing(session)) {
           acknowledge([session]);
           render();
@@ -666,8 +774,8 @@ function tooltipFor(lightState) {
     status === "Error"
       ? "错误：点击闪烁红灯确认已处理"
       : null,
-    status === "Waiting" || status === "Done"
-      ? "点击亮起的黄/红灯确认已处理"
+    status === "Waiting" ? "点击黄灯停止闪烁，仍需在原工具处理" : status === "Done"
+      ? "点击红灯确认已处理"
       : null,
   ].filter(Boolean);
 
@@ -751,6 +859,18 @@ function scheduleWindowResize() {
 async function resizeWindowToContent() {
   resizeFrame = 0;
   if (!currentWindow) return;
+
+  if (nativeDrag || preview) return;
+  if (docked) {
+    const panel = !menu.hidden ? menu : !projects.hidden ? projects : null;
+    const height = 34 + (panel ? panel.offsetHeight + 12 : 0);
+    const width = Math.max(162,panel ? panel.offsetWidth + 10 : 0);
+    const ratio = window.devicePixelRatio;
+    if (lastWindowSize.height !== height || lastWindowSize.width !== width || lastWindowSize.ratio !== ratio) {
+      if (await dockAction("size", {height,width,ratio})) lastWindowSize = {height,width,ratio};
+    }
+    return;
+  }
 
   const bodyStyle = getComputedStyle(document.body);
   const paddingY =
@@ -850,6 +970,7 @@ function shouldStartDrag(event) {
     return false;
   }
 
+  if (docked) return dock.contains(event.target) && !event.target.closest(".project-indicator");
   if (projects.contains(event.target)) {
     // Leave the native scrollbar and status buttons available for interaction.
     if (event.target.closest(".project-indicator")) return false;
@@ -921,9 +1042,7 @@ async function showDiagnostics() {
 
 async function loadUiConfig() {
   const config = await safeInvoke("get_ui_config");
-  if (config?.displayMode) {
-    displayMode = config.displayMode;
-  }
+  applyUI(config);
 }
 
 uiConfigReady.then(() => {
@@ -934,6 +1053,7 @@ window.setInterval(refreshLights, 1000);
 
 currentWindow
   ?.listen?.("tauri://move", async () => {
+    if (nativeDrag || docked || preview) return;
     try {
       const pos = await currentWindow.outerPosition();
       if (pos) {

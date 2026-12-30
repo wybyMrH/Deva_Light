@@ -291,6 +291,9 @@ impl Scanner {
                     ) {
                         tool = p["item"]["type"].as_str().map(str::to_owned)
                     }
+                    if matches!(s.phase, Phase::Question | Phase::Permission) {
+                        continue;
+                    }
                     if s.phase == Phase::Retrying {
                         Phase::Working
                     } else {

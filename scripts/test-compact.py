@@ -45,15 +45,15 @@ with sync_playwright() as pw:
       };
     """)
     page.goto("http://localhost/index.html")
-    rows = page.locator(".project-row:visible")
+    rows = page.locator("#projects .project-row:visible")
     page.wait_for_function("window.size?.height===156")
     assert rows.count() == 6
     assert page.locator(".traffic-light:visible,.drawer-header:visible,.session-badge:visible").count() == 0
     assert page.locator("#projects .drawer-content").evaluate("e=>e.scrollHeight>e.clientHeight")
     assert page.locator(".project-name.overflow-name").count() == 1
-    assert page.locator(".project-name").nth(1).evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    assert page.locator("#projects .project-name").first.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
     assert page.locator("#projects").evaluate("""e=>{
-        const text=e.querySelectorAll(".project-name span")[1];
+        const text=e.querySelectorAll(".project-name span")[0];
         return Math.abs(e.offsetWidth-text.offsetWidth-48)<=1;
     }""")
     alert = page.locator(".project-indicator.retrying")
@@ -74,7 +74,7 @@ with sync_playwright() as pw:
         page.set_viewport_size(page.evaluate("size"))
         assert rows.count() == n
         assert not page.locator(".traffic-light:visible").count()
-    name = page.locator(".project-name").first
+    name = page.locator("#projects .project-name").last
     name.click()
     page.locator(".project-agents:visible").wait_for()
     page.evaluate("window.dispatchEvent(new Event('blur'))")
@@ -84,8 +84,11 @@ with sync_playwright() as pw:
     page.set_viewport_size(page.evaluate("size"))
     page.locator("#menu button.destructive").click()
     assert page.evaluate("calls.some(([cmd,a])=>cmd==='remove_light' && a.projectId==='id0')")
-    page.locator(".project-indicator").last.click()
-    assert page.evaluate("calls.some(([cmd,a])=>cmd==='confirm_light' && a.projectId==='id1')")
+    assert rows.first.evaluate("el=>el.classList.contains('attention')")
+    page.locator("#projects .project-indicator").first.click()
+    assert not rows.first.evaluate("el=>el.classList.contains('attention')")
+    assert rows.first.inner_text() == 'Stocksenses'
+    assert not page.evaluate("calls.some(([cmd,a])=>cmd==='confirm_light' && a.projectId==='id1')")
     name.hover()
     page.mouse.down()
     page.mouse.move(180,30)
@@ -105,5 +108,38 @@ with sync_playwright() as pw:
     page.evaluate("mode('compact')")
     name.wait_for()
     assert rows.count() == 2
+    page.evaluate("""listeners["config-changed"]({payload:{displayMode:"parallel",theme:"mist",taskbarDocked:true}})""")
+    page.locator("#dock:visible").wait_for()
+    assert page.locator("#dock .project-name").inner_text() == "Stocksenses"
+    assert not rows.count()
+    page.locator("#dock .project-name").click()
+    assert rows.count() == 2
+    page.keyboard.press("Escape")
+    assert not rows.count()
+    assert page.evaluate('document.documentElement.dataset.theme') == 'mist'
+    page.evaluate("""document.querySelector('#dock').dispatchEvent(new WheelEvent("wheel",{deltaY:1}))""")
+    assert page.locator("#dock .project-name").inner_text() == "InvarSCD"
+    page.set_viewport_size({"width":860,"height":640})
+    page.add_init_script("""
+      window.ui={displayMode:"compact",theme:"pearl",taskbarSupported:true,taskbarSnapEnabled:true};
+      window.__TAURI__.core.invoke=async(cmd,args)=>{
+        if(cmd==="get_ui_config")return ui;
+        if(cmd==="set_display_mode")return ui={...ui,displayMode:args.mode};
+        if(cmd==="set_appearance"){
+          if(args.theme==="lilac")throw Error("write failed");
+          return ui={...ui,...args};
+        }
+        if(cmd==="collector_health")return [];
+        return {};
+      };
+    """)
+    page.goto("http://localhost/settings.html")
+    assert page.locator('[name=display-mode]:checked').input_value() == "compact"
+    page.locator('[value=parallel] + span').click()
+    assert page.evaluate('ui.displayMode') == "parallel"
+    page.locator('button[data-theme=apricot]').click()
+    page.locator('button[data-theme=lilac]').click()
+    assert page.evaluate('document.documentElement.dataset.theme') == "apricot"
+    assert page.locator('button[data-theme=apricot]').get_attribute("aria-pressed") == "true"
     assert not errors, errors
     browser.close()

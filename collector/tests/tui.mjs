@@ -24,7 +24,9 @@ test("OpenCode 2.x priority and task states", () => {
   assert.deepEqual(sample(ctx), { id: "one", cwd: "/work", phase: "Working" });
   permissions.push({});
   assert.equal(sample(ctx).phase, "Permission");
-  forms.push({});
+  forms.push({id:"private-form-id"});
+  assert.equal(sample(ctx).requestID, "private-form-id");
+  assert.ok(!JSON.stringify(sample(ctx)).includes("private-form-id"));
   assert.equal(sample(ctx).phase, "Question");
   permissions.pop();
   forms.pop();

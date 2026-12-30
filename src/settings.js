@@ -79,17 +79,56 @@ document.querySelectorAll('input[name="http-bind"]').forEach((input) => {
   input.addEventListener("change", syncLanDetailsVisibility);
 });
 
-document.querySelectorAll('input[name="display-mode"]').forEach((input) => {
-  input.addEventListener("change", applyDisplayMode);
-});
-
-async function applyDisplayMode() {
+const snapToggle = document.getElementById("snap");
+const themes = document.querySelector(".themes");
+for (const [theme,label] of Object.entries({mint:"薄荷灰",mist:"雾蓝",lilac:"淡紫",apricot:"暖杏",pearl:"珍珠灰"})) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.disabled = true;
+  button.dataset.theme = theme;
+  button.textContent = label;
+  button.onclick = () => saveUI("set_appearance",{theme});
+  themes.append(button);
+}
+const controls = document.querySelectorAll('.themes button, #snap, input[name="display-mode"]');
+let currentUI, writing = false;
+function showUI(config) {
+  if (!config) return;
+  currentUI = config;
+  document.documentElement.dataset.theme = config.theme || "mint";
+  setDisplayMode(config.displayMode);
+  for (const button of themes.children) {
+    button.setAttribute("aria-pressed", String(button.dataset.theme === (config.theme || "mint")));
+  }
+  document.getElementById("snap-row").hidden = !config.taskbarSupported;
+  snapToggle.checked = !!config.taskbarSnapEnabled;
+  controls.forEach(el => el.disabled = writing);
+}
+async function reloadUI() {
+  const previous = currentUI;
   try {
-    await invoke("set_display_mode", { mode: getDisplayMode() });
+    const ui = await invoke("get_ui_config");
+    if (!writing && previous === currentUI) showUI(ui);
+  } catch (error) { setStatus(String(error),true); }
+}
+async function saveUI(command,args) {
+  writing = true;
+  controls.forEach(el => el.disabled = true);
+  try {
+    showUI(await invoke(command,args));
   } catch (error) {
-    console.debug("applyDisplayMode", error);
+    setStatus("外观设置未保存 · " + error,true);
+  } finally {
+    writing = false;
+    showUI(currentUI);
   }
 }
+tauriEvent?.listen("config-changed", ({payload}) => showUI(payload));
+void reloadUI();
+snapToggle.onchange = () => saveUI("set_appearance",{snap:snapToggle.checked});
+document.querySelectorAll('input[name="display-mode"]').forEach(input => {
+  input.onchange = () => saveUI("set_display_mode",{mode:getDisplayMode()});
+});
 
 autoDismissDoneCheckbox.addEventListener("change", async () => {
   try {
@@ -127,7 +166,7 @@ function markClean() {
 }
 saveButton.disabled = true;
 const INSTANT_SAVE_SELECTOR =
-  '[name="display-mode"], #auto-dismiss-done, #auto-update-enabled';
+  '[name="display-mode"], #snap, #auto-dismiss-done, #auto-update-enabled';
 document.addEventListener("change", (event) => {
   const target = event.target;
   if (!target.matches?.("input, textarea, select")) return;
@@ -171,6 +210,7 @@ tauriEvent?.listen("update-download-progress", (event) => {
 });
 
 tauriEvent?.listen("settings-reload", () => {
+  void reloadUI();
   void loadSettings();
 });
 
@@ -279,7 +319,6 @@ async function loadSettings() {
     runtimePortEl.textContent = config.runtimePort ? String(config.runtimePort) : "未运行";
 
     alwaysOnTopCheckbox.checked = config.alwaysOnTop ?? true;
-    setDisplayMode(config.displayMode || "parallel");
     autoDismissDoneCheckbox.checked = config.doneLightAutoDismiss ?? false;
     if (autoCleanupStaleCacheCheckbox) {
       autoCleanupStaleCacheCheckbox.checked = config.autoCleanupStaleCache ?? false;
@@ -337,7 +376,6 @@ async function saveSettings() {
         notifyOnWaiting: notifyWaitingCheckbox.checked,
         notifyOnDone: notifyDoneCheckbox.checked,
         codexManualPaths: parseCodexManualPaths(),
-        displayMode: getDisplayMode(),
         remoteSshTargets: collectSshTargets(),
         remoteCodexViaSsh: remoteCodexViaSshCheckbox.checked,
         originAliases: parseOriginAliases(),
@@ -1073,7 +1111,6 @@ async function regenerateToken() {
       update: {
         httpBind: getHttpBind(),
         httpPort,
-        displayMode: getDisplayMode(),
         remoteSshTargets: collectSshTargets(),
         remoteCodexViaSsh: remoteCodexViaSshCheckbox.checked,
         originAliases: parseOriginAliases(),
@@ -1315,9 +1352,6 @@ function setBusy(isBusy) {
   setControlDisabled(regenerateTokenButton, isBusy);
   setControlDisabled(checkUpdateButton, isBusy);
 
-  document.querySelectorAll('input[name="display-mode"]').forEach((input) => {
-    input.disabled = isBusy;
-  });
   document.querySelectorAll('input[name="http-bind"]').forEach((input) => {
     input.disabled = isBusy;
   });

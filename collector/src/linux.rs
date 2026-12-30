@@ -25,7 +25,7 @@ fn atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 fn write_plugin(plugin: &Path) -> io::Result<()> {
     fs::create_dir_all(plugin)?;
-    atomic(&plugin.join("package.json"),br#"{"name":"deva-light-opencode","type":"module","version":"0.3.3","exports":{"./tui":"./tui.js"}}"#)?;
+    atomic(&plugin.join("package.json"),br#"{"name":"deva-light-opencode","type":"module","version":"0.4.0","exports":{"./tui":"./tui.js"}}"#)?;
     atomic(&plugin.join("tui.js"), include_bytes!("../tui.js"))?;
     Ok(())
 }

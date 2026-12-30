@@ -1,0 +1,5 @@
+{
+  "identifier": "news-theme",
+  "windows": ["news"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

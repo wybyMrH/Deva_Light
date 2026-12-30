@@ -19,6 +19,8 @@ use tauri::{
 };
 use tauri_plugin_notification::NotificationExt;
 
+#[cfg(windows)]
+mod dock;
 mod ipc;
 
 fn main() {
@@ -41,6 +43,9 @@ fn main() {
         }
     };
 
+    if let Err(e) = deva_light::config::initialize_ui() {
+        log_warn("ui", e.to_string());
+    }
     let app_config = load_app_config();
     let aggregator = Arc::new(StateAggregator::new());
     let http_server = Arc::new(HttpServerController::new());
@@ -74,6 +79,8 @@ fn main() {
             ipc::get_monitoring_paused,
             ipc::get_ui_config,
             ipc::set_display_mode,
+            ipc::set_appearance,
+            ipc::dock_action,
             ipc::set_done_light_auto_dismiss,
             ipc::set_auto_update_enabled,
             ipc::get_remote_setup_info,
@@ -185,7 +192,7 @@ fn main() {
                 let _ = emit_window.emit("state-changed", &lights);
 
                 let config = load_app_config();
-                let pin_window = config.always_on_top && emit_aggregator.has_active_lights();
+                let pin_window = config.taskbar_docked || (config.always_on_top && emit_aggregator.has_active_lights());
 
                 // macOS requires UI operations (like set_always_on_top) to run on the main thread.
                 // Use run_on_main_thread to dispatch the window pin operation safely.
@@ -399,10 +406,7 @@ fn setup_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> 
                 }
             }
             "settings" => {
-                if let Some(win) = app.get_webview_window("settings") {
-                    let _ = win.show();
-                    let _ = win.set_focus();
-                }
+                let _ = ipc::open_settings(app.clone(), None);
             }
             "update" => {
                 let _ = ipc::open_settings(app.clone(), Some("about".to_string()));

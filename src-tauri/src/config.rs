@@ -36,6 +36,7 @@ pub fn get_cached_config() -> AppConfig {
 
 /// Refresh cache from disk (call after saving config)
 pub fn refresh_config_cache() {
+    let _lock = WRITE.lock();
     let new_config = load_app_config_from_disk();
     *CONFIG_CACHE.write().expect("config cache lock poisoned") = new_config;
 }
@@ -56,6 +57,17 @@ pub enum DisplayMode {
     #[default]
     Parallel,
     Compact,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    #[default]
+    Mint,
+    Mist,
+    Lilac,
+    Apricot,
+    Pearl,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -124,6 +136,11 @@ pub struct AppConfig {
     pub done_light_auto_dismiss: bool,
     pub codex_session_paths: Vec<String>,
     pub display_mode: DisplayMode,
+    pub theme: Theme,
+    pub taskbar_snap_enabled: bool,
+    pub taskbar_docked: bool,
+    pub taskbar_monitor: Option<String>,
+    pub ui_migration_version: u8,
     pub remote_ssh_targets: Vec<SshRemoteTarget>,
     pub remote_codex_via_ssh: bool,
     pub origin_aliases: HashMap<String, String>,
@@ -178,6 +195,11 @@ impl Default for AppConfig {
             codex_session_paths: Vec::new(),
             http_token: None,
             display_mode: DisplayMode::Parallel,
+            theme: Theme::Mint,
+            taskbar_snap_enabled: true,
+            taskbar_docked: false,
+            taskbar_monitor: None,
+            ui_migration_version: 0,
             remote_ssh_targets: Vec::new(),
             remote_codex_via_ssh: true,
             origin_aliases: HashMap::new(),
@@ -306,7 +328,50 @@ fn migrate_legacy_ssh_target(config: &mut AppConfig, value: &serde_json::Value) 
     });
 }
 
+static WRITE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+pub fn edit_ui(edit: impl FnOnce(&mut AppConfig)) -> io::Result<()> {
+    let _lock = WRITE.lock();
+    let mut config = load_app_config();
+    edit(&mut config);
+    write_config(&config)
+}
+
+fn migrate_ui(config: &mut AppConfig) {
+    if config.ui_migration_version == 0 {
+        config.display_mode = DisplayMode::Parallel;
+        config.ui_migration_version = 1;
+    }
+}
+
+pub fn initialize_ui() -> io::Result<()> {
+    if load_app_config().ui_migration_version == 0 {
+        if let Ok(text) = fs::read_to_string(get_config_path()) {
+            serde_json::from_str::<AppConfig>(text.trim_start_matches('\u{feff}'))
+                .map_err(io::Error::other)?;
+        }
+        edit_ui(migrate_ui)?;
+    }
+    Ok(())
+}
+
+// Background and form saves may have been prepared before a UI change.
 pub fn save_app_config(config: &AppConfig) -> io::Result<()> {
+    let _lock = WRITE.lock();
+    let live = load_app_config();
+    let mut copy = config.clone();
+    copy.display_mode = live.display_mode;
+    copy.theme = live.theme;
+    copy.taskbar_snap_enabled = live.taskbar_snap_enabled;
+    copy.taskbar_docked = live.taskbar_docked;
+    copy.taskbar_monitor = live.taskbar_monitor;
+    copy.window_x = live.window_x;
+    copy.window_y = live.window_y;
+    copy.ui_migration_version = live.ui_migration_version;
+    write_config(&copy)
+}
+
+fn write_config(config: &AppConfig) -> io::Result<()> {
     fs::create_dir_all(get_config_dir())?;
     let content = serde_json::to_string_pretty(config).map_err(io::Error::other)?;
     fs::write(get_config_path(), content)?;
@@ -330,4 +395,17 @@ fn home_dir() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from)
+}
+
+#[test]
+fn migration_only_resets_old_layout_once() {
+    let mut old: AppConfig = serde_json::from_str(r#"{"display_mode":"compact"}"#).unwrap();
+    migrate_ui(&mut old);
+    assert_eq!(old.display_mode, DisplayMode::Parallel);
+    old.display_mode = DisplayMode::Compact;
+    old.theme = Theme::Lilac;
+    let mut next: AppConfig =
+        serde_json::from_value(serde_json::to_value(old.clone()).unwrap()).unwrap();
+    migrate_ui(&mut next);
+    assert_eq!(next, old);
 }

@@ -9,11 +9,11 @@
   --bg-elevated:var(--mist);
   --bg-card:var(--paper);
   --border:var(--line);
-  --border-strong:#c8dad3;
+  --border-strong:var(--line);
   --text:var(--ink);
   --text-muted:var(--muted);
   --accent:var(--mint);
-  --accent-hover:#1c6355;
+  --accent-hover:var(--ink);
   --success:#217460;
   --danger:#af4242;
   --danger-bg:#fff1ef;
@@ -904,10 +904,10 @@ button.ghost {
 .panel-header h1 {letter-spacing:.02em}
 .brand-mark {background:radial-gradient(circle at 50% 24%,#e38077 0 10%,transparent 12%),
  radial-gradient(circle at 50% 50%,#eebc61 0 10%,transparent 12%),
- radial-gradient(circle at 50% 76%,#61d0a1 0 10%,transparent 12%),#274238;
+ radial-gradient(circle at 50% 76%,#61d0a1 0 10%,transparent 12%),var(--ink);
  width:23px;height:34px;border-radius:9px}
 .nav-item {display:flex;align-items:center;gap:10px;height:36px}
-.nav-item.active {background:#dcefe7;font-weight:600}
+.nav-item.active {background:var(--wash);font-weight:600}
 .nav-item:hover:not(:disabled) {background:var(--wash)}
 .config-path {font-size:11px;line-height:16px;height:auto}
 .row strong {font-size:13px}
@@ -928,3 +928,22 @@ input:not([type=checkbox],[type=radio]) {height:34px}
 .collector-entry summary {padding:13px 0;color:var(--muted);cursor:pointer}
 #collector-result {display:block;margin-top:10px;overflow-wrap:anywhere}
 #collector-card .actions {display:flex;gap:8px}
+
+#snap-row[hidden] {display:none}
+.themes {display:grid;grid-template-columns:repeat(5,1fr);gap:8px;width:100%}
+.themes button {
+  background:var(--mist);color:var(--ink);padding:9px 0;height:auto;
+  border:1px solid var(--line);border-radius:10px;display:grid;justify-items:center;gap:6px;
+}
+.themes button::before {
+  content:"";width:54px;height:30px;
+  background:
+    radial-gradient(circle at 7px 5px,#df7069 2px,transparent 3px),
+    radial-gradient(circle at 7px 15px,#e4a124 2px,transparent 3px),
+    radial-gradient(circle at 7px 25px,#21a975 2px,transparent 3px),
+    radial-gradient(circle at 24px 15px,#21a975 3px,transparent 4px),
+    linear-gradient(var(--tone) 0 0) 31px center/19px 3px no-repeat,
+    linear-gradient(var(--paper) 0 0) right center/37px 16px no-repeat,
+    linear-gradient(var(--paper) 0 0) left center/14px 30px no-repeat;
+}
+.themes button:hover,.themes button[aria-pressed=true] {border-color:var(--tone);box-shadow:inset 0 0 0 1px var(--tone)}

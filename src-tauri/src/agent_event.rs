@@ -107,6 +107,8 @@ pub enum TimeoutDecision {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingActionSummary {
     pub action_id: String,
+    #[serde(default)]
+    pub created_at_ms: i64,
     pub kind: PendingActionKind,
     pub title: String,
     pub decisions: Vec<UserDecisionKind>,
@@ -122,8 +124,28 @@ impl PendingActionSummary {
         decisions: Vec<UserDecisionKind>,
         ttl_ms: i64,
     ) -> Self {
-        let now = unix_time_ms();
+        Self::at(
+            provider,
+            session_id,
+            kind,
+            title,
+            decisions,
+            ttl_ms,
+            unix_time_ms(),
+        )
+    }
+
+    pub(crate) fn at(
+        provider: ProviderId,
+        session_id: &str,
+        kind: PendingActionKind,
+        title: impl Into<String>,
+        decisions: Vec<UserDecisionKind>,
+        ttl_ms: i64,
+        now: i64,
+    ) -> Self {
         Self {
+            created_at_ms: now,
             action_id: action_id(provider, session_id, kind, now),
             kind,
             title: title.into(),
