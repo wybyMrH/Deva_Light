@@ -843,6 +843,7 @@ dependencies = [
  "parking_lot",
  "reqwest 0.12.28",
  "rfd",
+ "rusqlite",
  "serde",
  "serde_json",
  "tauri",

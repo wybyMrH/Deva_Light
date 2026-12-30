@@ -17,6 +17,7 @@ icns = { version = "0.3", features = ["pngio"] }
 
 [dependencies]
 deva-collector = { path = "../collector" }
+rusqlite = { version = "0.37", features = ["bundled"] }
 tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }

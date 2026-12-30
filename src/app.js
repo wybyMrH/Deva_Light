@@ -11,8 +11,8 @@ import {
   updateDrawer,
   showDrawer,
   hideDrawer,
-  getBadgeText,
-  shouldShowBadge,
+  projectName,
+  projectTooltip,
   isDrawerOpen,
   getCurrentDrawerProjectId,
 } from "./drawer.js";
@@ -130,9 +130,9 @@ function renderDock() {
   if (first?.status === "Waiting" && dock.dataset.first !== first.project_id) selection = null;
   dock.dataset.first = first?.project_id || "";
   const project = lights.find(p => p.project_id === selection) || first;
-  const name = project?.project_label || project?.project_id || "Deva Light";
+  const name = project ? projectName(project) : "Deva Light";
   if (dockName.textContent !== name) dockName.firstElementChild.textContent = name;
-  dockName.title = name + " · 点击查看项目 · 滚轮切换";
+  dockName.title = (project ? projectTooltip(project) : name) + " · 点击查看项目 · 滚轮切换";
   dockName.setAttribute("aria-expanded",String(expanded));
   dockCount.hidden = lights.length < 2;
   dockCount.textContent = "+" + (lights.length - 1);
@@ -482,21 +482,6 @@ function createProjectLight(lightState) {
         return;
       }
 
-      const chip = event.target.closest(".tool-chip");
-      if (chip) {
-        const session = sessions.find(
-          (entry) => entry.session_id === chip.dataset.sessionId,
-        );
-        if (
-          session &&
-          isConfirmableStatus(session.status) &&
-          !(session.pending_action || session.pendingAction)
-        ) {
-          safeInvoke("confirm_session", { sessionId: session.session_id });
-        }
-        return;
-      }
-
       if (
         event.target.closest(".light-housing") ||
         event.target.closest(".light-label")
@@ -506,13 +491,6 @@ function createProjectLight(lightState) {
         return;
       }
 
-      if (
-        isConfirmableStatus(status) &&
-        event.target.closest(".lamp.on") &&
-        !hasPendingAction(sessions)
-      ) {
-        safeInvoke("confirm_light", { projectId });
-      }
       return;
     }
 
@@ -599,27 +577,24 @@ function updateProjectLight(root, lightState) {
 
   const label = root.querySelector(".light-label");
   if (label) {
-    const projectName = lightState.project_label || "unknown";
-    if (label.dataset.name !== projectName) {
-      label.dataset.name = projectName;
+    const name = projectName(lightState);
+    if (label.dataset.name !== name) {
+      label.dataset.name = name;
       const text = document.createElement("span");
-      text.textContent = projectName;
+      text.textContent = name;
       label.replaceChildren(text);
       measureName(label);
     }
-    label.title = sessionsWithAgents(lightState) ? "" : projectName;
+    label.title = sessionsWithAgents(lightState) ? "" : projectTooltip(lightState);
   }
 
   // Update session badge
   const badge = root.querySelector(".session-badge");
   const sessions = lightState.sessions || [];
   if (badge) {
-    if (shouldShowBadge(sessions)) {
-      badge.textContent = getBadgeText(sessions, displayMode);
-      badge.title =
-        displayMode === "parallel"
-          ? `${sessions.length} 个会话 · 点击展开列表`
-          : "多会话";
+    if (sessions.length > 1) {
+      badge.textContent = String(sessions.length);
+      badge.title = `${sessions.length} 个会话 · 点击展开列表`;
       badge.classList.remove("hidden");
     } else {
       badge.classList.add("hidden");
@@ -767,7 +742,7 @@ function tooltipFor(lightState) {
   const status = lightState.status || "Idle";
   const primaryTool = lightState.sessions?.[0]?.tool;
   const parts = [
-    lightState.project_label || lightState.project_id,
+    projectTooltip(lightState),
     primaryTool ? `工具: ${primaryTool}` : null,
     origin ? `来源: ${origin}` : null,
     status,

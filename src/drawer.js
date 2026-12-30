@@ -77,11 +77,17 @@ export function updateDrawer(drawerRoot, sessions, projectLabel = "") {
   }
 }
 
-/**
- * Update drawer content without changing visibility.
- */
-export function syncSessionDrawer(drawerRoot, sessions, projectLabel = "") {
-  updateDrawer(drawerRoot, sessions, projectLabel);
+// Preserve the project identity when several conversations share one light.
+export function projectName(light) {
+  const session = light.sessions?.length === 1 ? light.sessions[0] : null;
+  const localCodex = session?.tool === "Codex" && !session.observation;
+  return (localCodex && session.task_name?.trim()) || light.project_label || light.project_id || "Deva Light";
+}
+
+export function projectTooltip(light) {
+  const names = light.sessions?.filter(s => s.tool === "Codex" && !s.observation)
+    .map(s => s.task_name).filter(Boolean) || [];
+  return [light.project_label || light.project_id, ...names].join("\n");
 }
 
 /**
@@ -117,6 +123,7 @@ function createSessionRow(session) {
     obs?.source,obs && new Date(obs.at).toLocaleTimeString(),error,
     pendingAction?.decisions?.map(formatDecisionLabel).join(" / ")].filter(Boolean).join(" · ");
   if (obs?.disconnected) indicator.className = "session-status status-idle";
+  name.title = name.textContent;
   info.append(name,detail);
 
   if (session.status === "Waiting") {
@@ -239,9 +246,9 @@ export function updateProjects(panel, projects) {
     if (content.children[i] !== item) content.insertBefore(item, content.children[i] || null);
     const [row, children] = item.children;
     const [indicator, name] = row.children;
-    const label = project.project_label || id;
+    const label = projectName(project);
     if (name.textContent !== label) name.firstElementChild.textContent = label;
-    name.title = label;
+    name.title = projectTooltip(project);
     measureName(name);
     row.classList.toggle("attention", pulsing(project));
     updateIndicator(indicator, project);
@@ -353,23 +360,4 @@ export function getCurrentDrawerProjectId() {
 
 function notifyVisibilityChange() {
   window.dispatchEvent(new CustomEvent("drawer-visibility-changed"));
-}
-
-/**
- * Get badge text for session count
- */
-export function getBadgeText(sessions, mode = "parallel") {
-  if (sessions.length <= 1) return "";
-  if (mode === "parallel") {
-    return String(sessions.length);
-  }
-  const completed = sessions.filter((s) => s.status === "Done").length;
-  return `${completed}/${sessions.length}`;
-}
-
-/**
- * Check if should show badge
- */
-export function shouldShowBadge(sessions) {
-  return sessions.length > 1;
 }

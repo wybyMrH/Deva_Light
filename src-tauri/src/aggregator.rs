@@ -740,7 +740,15 @@ impl StateAggregator {
     }
 
     pub fn set_task_name(&self, session_id: &str, task_name: String) {
-        let display = summarize_task_name(task_name);
+        self.update_name(session_id, summarize_task_name(task_name), false);
+    }
+
+    pub(crate) fn set_codex_title(&self, session_id: &str, name: String) {
+        let display = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        self.update_name(session_id, display, true);
+    }
+
+    fn update_name(&self, session_id: &str, display: String, codex_title: bool) {
         let mut changed = false;
 
         {
@@ -755,8 +763,17 @@ impl StateAggregator {
                     .iter_mut()
                     .find(|session| session.session_id == session_id)
                 {
+                    if codex_title
+                        && (session.tool != Tool::Codex
+                            || session.task_name.as_ref() == Some(&display))
+                    {
+                        return;
+                    }
                     session.task_name = Some(display);
-                    light.last_event_at = Instant::now();
+                    // Renaming is metadata, not activity. Keep the dismissal timer.
+                    if !codex_title {
+                        light.last_event_at = Instant::now();
+                    }
                     changed = true;
                 }
             }

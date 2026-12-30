@@ -119,6 +119,19 @@ with sync_playwright() as pw:
     assert page.evaluate('document.documentElement.dataset.theme') == 'mist'
     page.evaluate("""document.querySelector('#dock').dispatchEvent(new WheelEvent("wheel",{deltaY:1}))""")
     assert page.locator("#dock .project-name").inner_text() == "InvarSCD"
+    page.evaluate("""delete states[0].sessions[0].observation;states[0].sessions[0].subagents=[];
+        states[0].sessions[0].task_name='首次命名';count(2)""")
+    assert page.locator("#dock .project-name").inner_text() == "首次命名"
+    page.evaluate("mode('compact')")
+    page.evaluate("states[0].sessions[0].task_name='新标题';count(2)")
+    assert rows.last.inner_text() == "新标题"
+    page.evaluate("mode('parallel')")
+    first = page.locator('.traffic-light[data-project-id=id0] .light-label')
+    assert first.inner_text() == "新标题"
+    page.evaluate("""states[0].sessions.push({session_id:'new',tool:'Codex',
+        task_name:'另一个会话',status:'Working'});count(2)""")
+    assert first.inner_text() == "InvarSCD"
+    assert "另一个会话" in first.get_attribute("title")
     page.set_viewport_size({"width":860,"height":640})
     page.add_init_script("""
       window.ui={displayMode:"compact",theme:"pearl",taskbarSupported:true,taskbarSnapEnabled:true};

@@ -4,6 +4,7 @@ pub mod app_lock;
 pub mod cache_cleanup;
 pub mod claude_watcher;
 pub mod codex_paths;
+mod codex_titles;
 pub mod codex_watcher;
 pub mod config;
 pub mod cursor_watcher;

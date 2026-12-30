@@ -41,6 +41,12 @@ Codex 默认读取 WSL 的 `~/.codex/sessions`。采集器不可用时，Windows
 | **Codex** | WSL 本地增量采集或 Sessions 文件监听 | Windows / macOS |
 | **OpenCode 2.x** | TUI 插件，通过 Unix Socket 汇报 | Windows 监控 WSL x64 |
 
+### 本地 Codex 会话名
+
+单会话先显示项目名，Codex 生成名称或重命名后，灯组、收纳列表和任务栏会在轮询时更新。多个会话共用一盏灯时显示项目名，悬停查看名称或点击并行灯组的角标查看各会话。重新打开任务会再次读取名称。
+
+本地监听按会话 ID 读取 `session_index.jsonl` 中最新的 `thread_name`，缺失时只读查询 `state_*.sqlite` 的 `threads.name`。不使用首条消息作为标题。
+
 ### 项目聚合灯组
 
 - 同一 WSL 发行版和用户的 OpenCode 与 Codex 共用项目灯组，其他工具按项目、来源和工具分别显示（本地 / WSL / SSH 分开显示）

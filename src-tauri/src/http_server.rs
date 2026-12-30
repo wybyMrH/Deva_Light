@@ -461,8 +461,14 @@ fn handle_connection(
     match (method, path) {
         ("GET", "/health") => write_response(&mut stream, 200, "OK", "ok"),
         ("GET", "/state") => {
-            let body = serde_json::to_string(&aggregator.get_lights())
-                .unwrap_or_else(|_| "[]".to_string());
+            // Desktop conversation names are local UI metadata.
+            let mut lights = aggregator.get_lights();
+            for session in lights.iter_mut().flat_map(|light| &mut light.sessions) {
+                if session.tool == Tool::Codex && session.observation.is_none() {
+                    session.task_name = None;
+                }
+            }
+            let body = serde_json::to_string(&lights).unwrap_or_else(|_| "[]".to_string());
             write_json_response(&mut stream, 200, "OK", &body)
         }
         ("POST", "/events") => {

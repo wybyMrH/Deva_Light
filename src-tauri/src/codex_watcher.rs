@@ -47,6 +47,7 @@ struct WatchedRollout {
     offset: u64,
     meta: Option<CodexSessionMeta>,
     added_to_aggregator: bool,
+    named_from_index: Option<(SystemTime, u64)>,
     last_status: Option<Status>,
     last_activity_at: SystemTime,
 }
@@ -241,6 +242,7 @@ fn poll_rollout_paths(
         let mut watched = WatchedRollout {
             offset: 0,
             meta: None,
+            named_from_index: None,
             added_to_aggregator: false,
             last_status: None,
             last_activity_at: SystemTime::now(),
@@ -263,7 +265,54 @@ fn poll_rollout_paths(
         }
     }
 
+    refresh_titles(aggregator, files);
     Ok(())
+}
+
+fn refresh_titles(aggregator: &StateAggregator, files: &mut HashMap<PathBuf, WatchedRollout>) {
+    // A rename does not touch the rollout. Recheck visible local sessions
+    // even on otherwise idle polls, including the first poll after resume.
+    let mut homes: HashMap<&Path, Vec<&mut WatchedRollout>> = HashMap::new();
+    for (path, watched) in files.iter_mut() {
+        if !watched.added_to_aggregator || is_ssh_virtual_path(path) || is_wsl_unc_path(path) {
+            continue;
+        }
+        let Some(meta) = &watched.meta else { continue };
+        if aggregator.session_status(&meta.session_id).is_none() {
+            continue;
+        }
+        if let Some(home) = path
+            .ancestors()
+            .find(|p| p.ends_with("sessions"))
+            .and_then(Path::parent)
+        {
+            homes.entry(home).or_default().push(watched);
+        }
+    }
+    for (home, sessions) in homes {
+        // Keep only the file stamp, never a cache of historical conversations.
+        let stamp = fs::metadata(home.join("session_index.jsonl"))
+            .ok()
+            .and_then(|m| Some((m.modified().ok()?, m.len())));
+        let ids = sessions
+            .iter()
+            .filter(|s| stamp.is_none() || s.named_from_index != stamp)
+            .filter_map(|s| s.meta.as_ref().map(|m| m.session_id.as_str()))
+            .collect::<HashSet<_>>();
+        if ids.is_empty() {
+            continue;
+        }
+        let indexed = crate::codex_titles::refresh(home, &ids, aggregator);
+        for session in sessions {
+            if session
+                .meta
+                .as_ref()
+                .is_some_and(|m| indexed.contains(&m.session_id))
+            {
+                session.named_from_index = stamp;
+            }
+        }
+    }
 }
 
 fn initialize_existing_rollout(
@@ -449,6 +498,7 @@ fn apply_codex_event(
                     Status::Idle,
                     Some(rollout_path),
                 );
+                watched.named_from_index = None;
                 watched.added_to_aggregator = true;
                 watched.last_status = Some(Status::Idle);
             }
@@ -622,11 +672,15 @@ fn apply_status_event(
     }
 
     let status_changed = watched.last_status != Some(status);
+    if status_changed && status == Status::Working {
+        watched.named_from_index = None;
+    }
     let still_tracked = watched.added_to_aggregator && current_status.is_some();
 
     if still_tracked {
         aggregator.update_session_status(&meta.session_id, status);
     } else {
+        watched.named_from_index = None;
         aggregator.add_session_with_context(
             meta.session_id.clone(),
             Tool::Codex,
@@ -2146,6 +2200,73 @@ mod tests {
     }
 
     #[test]
+    fn desktop_name_refreshes_without_rollout_writes_and_after_reopening() {
+        let home = std::env::temp_dir().join(unique_name("codex-names"));
+        let root = home.join("sessions");
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("rollout-2026-12-29T20-56-19-chat.jsonl");
+        let meta = json_line(
+            "session_meta",
+            &format!(r#"{{"id":"chat","cwd":"{}"}}"#, json_path(&home)),
+        );
+        let start = json_line("event_msg", r#"{"type":"task_started"}"#);
+        fs::write(&path, format!("{meta}\n{start}\n")).unwrap();
+        let aggregator = StateAggregator::new();
+        let mut files = HashMap::new();
+        let mut poll = || poll_rollout_root(&aggregator, &mut files, false, &root).unwrap();
+        let light = || aggregator.get_lights().remove(0);
+        let title = || light().sessions[0].task_name.clone();
+        poll();
+        assert_eq!(title(), None);
+        let activity = light().last_event_at;
+        let db = rusqlite::Connection::open(home.join("state_5.sqlite")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE threads(id TEXT PRIMARY KEY,name TEXT,title TEXT);
+            INSERT INTO threads VALUES ('chat',NULL,'private prompt'),('other','wrong','other');",
+        )
+        .unwrap();
+        poll();
+        assert_eq!(title(), None);
+        db.execute("UPDATE threads SET name='自动命名' WHERE id='chat'", [])
+            .unwrap();
+        poll();
+        assert_eq!(title().as_deref(), Some("自动命名"));
+        let index = home.join("session_index.jsonl");
+        fs::write(
+            &index,
+            concat!(
+                "{\"id\":\"chat\",\"thread_name\":\"old\"}\n",
+                "{\"id\":\"chat\",\"thread_name\":\"改名后\"}\n",
+                "{\"id\":\"other\",\"thread_name\":\"wrong\"}\n",
+                "{\"id\":"
+            ),
+        )
+        .unwrap();
+        poll();
+        assert_eq!(title().as_deref(), Some("改名后"));
+        fs::write(&index, r#"{"id":"chat","thread_name":"第二次重命名"}"#).unwrap();
+        poll();
+        assert_eq!(title().as_deref(), Some("第二次重命名"));
+        assert_eq!(light().last_event_at, activity);
+        assert_eq!(light().status, Status::Working);
+        aggregator.remove_session("chat");
+        fs::write(&index, r#"{"id":"chat","thread_name":"再次打开"}"#).unwrap();
+        poll();
+        assert!(aggregator.get_lights().is_empty());
+        fs::write(&path, format!("{meta}\n{start}\n{start}\n")).unwrap();
+        poll();
+        assert_eq!(title().as_deref(), Some("再次打开"));
+        let restored = StateAggregator::new();
+        poll_rollout_root(&restored, &mut HashMap::new(), true, &root).unwrap();
+        assert_eq!(
+            restored.get_lights()[0].sessions[0].task_name.as_deref(),
+            Some("再次打开")
+        );
+        drop(db);
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
     fn windows_desktop_resumes_in_a_longer_segment() {
         let root = std::env::temp_dir().join(unique_name("codex-desktop"));
         fs::create_dir_all(&root).unwrap();
@@ -2356,6 +2477,7 @@ mod tests {
                 session_id: "s1".to_string(),
                 cwd: project.clone(),
             }),
+            named_from_index: None,
             added_to_aggregator: true,
             last_status: Some(Status::Working),
             last_activity_at: SystemTime::now(),
@@ -2391,6 +2513,7 @@ mod tests {
                 session_id: "s1".to_string(),
                 cwd: project.clone(),
             }),
+            named_from_index: None,
             added_to_aggregator: true,
             last_status: Some(Status::Done),
             last_activity_at: SystemTime::now() - REMOVE_INACTIVE_AFTER - Duration::from_secs(1),
