@@ -1149,8 +1149,7 @@ fn dedupe_rollout_paths(mut rollouts: Vec<PathBuf>) -> Vec<PathBuf> {
         };
 
         match by_key.get(&key) {
-            Some(existing)
-                if rollout_path_preference(existing) <= rollout_path_preference(&path) => {}
+            Some(existing) if !prefer_rollout(&path, existing) => {}
             Some(existing) => {
                 if let Some(position) = kept.iter().position(|candidate| candidate == existing) {
                     kept[position] = path.clone();
@@ -1206,6 +1205,46 @@ fn cwd_key_from_rollout_content(content: &str) -> Option<String> {
     }
 
     None
+}
+
+// Desktop resumes a thread in rollout-<timestamp>-<id>_<segment>.jsonl.
+// File length and directory depth only distinguish mirrors of the same segment.
+// A copied old segment may even have a more recent filesystem modification time.
+fn segment_timestamp(path: &Path) -> Option<&str> {
+    let name = path.file_name()?.to_str()?.strip_prefix("rollout-")?;
+    let stamp = name.get(..19)?;
+    let pattern = b"0000-00-00T00-00-00";
+    (name.as_bytes().get(19) == Some(&b'-')
+        && stamp.bytes().zip(pattern).all(|(byte, &expected)| {
+            if expected == b'0' {
+                byte.is_ascii_digit()
+            } else {
+                byte == expected
+            }
+        }))
+    .then_some(stamp)
+}
+
+fn prefer_rollout(candidate: &Path, current: &Path) -> bool {
+    let rank = rollout_path_preference(candidate);
+    let old_rank = rollout_path_preference(current);
+    if rank.0 == old_rank.0 && candidate.file_name() != current.file_name() {
+        if let (Some(new), Some(old)) = (segment_timestamp(candidate), segment_timestamp(current)) {
+            if new != old {
+                return new > old;
+            }
+        }
+        // Two segments may begin within a second. Avoid additional SSH reads.
+        if !is_ssh_virtual_path(candidate) {
+            let modified = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+            let new = modified(candidate);
+            let old = modified(current);
+            if new != old {
+                return new > old;
+            }
+        }
+    }
+    rank < old_rank
 }
 
 fn rollout_path_preference(path: &Path) -> (u8, usize, usize) {
@@ -2104,6 +2143,47 @@ mod tests {
         let _ = fs::remove_dir_all(second_root);
         let _ = fs::remove_dir_all(first_project);
         let _ = fs::remove_dir_all(second_project);
+    }
+
+    #[test]
+    fn windows_desktop_resumes_in_a_longer_segment() {
+        let root = std::env::temp_dir().join(unique_name("codex-desktop"));
+        fs::create_dir_all(&root).unwrap();
+        let old = root.join("rollout-2026-12-29T20-56-19-desktop.jsonl");
+        let next = root.join("rollout-2026-12-29T23-14-22-desktop_segment.jsonl");
+        let meta = json_line(
+            "session_meta",
+            &format!(
+                r#"{{"id":"desktop","cwd":"{}","source":"vscode","originator":"codex_work_desktop"}}"#,
+                json_path(&root)
+            ),
+        );
+        let start = json_line("event_msg", r#"{"type":"task_started"}"#);
+        let stop = json_line(
+            "event_msg",
+            r#"{"type":"turn_aborted","reason":"interrupted"}"#,
+        );
+        let done = json_line("event_msg", r#"{"type":"task_complete"}"#);
+        fs::write(&old, format!("{meta}\n{start}\n{stop}\n")).unwrap();
+        let roots = [root.clone()];
+        let aggregator = StateAggregator::new();
+        let mut files = HashMap::new();
+        poll_codex_sessions(&aggregator, &mut files, true, &roots, &[]).unwrap();
+        fs::write(&next, format!("{meta}\n{start}\n")).unwrap();
+        poll_codex_sessions(&aggregator, &mut files, false, &roots, &[]).unwrap();
+        assert_eq!(aggregator.session_status("desktop"), Some(Status::Working));
+        assert_eq!(files.len(), 1);
+        assert!(files.contains_key(&next));
+        // Copying or touching the old segment must not switch back to it.
+        fs::write(&old, format!("{meta}\n{stop}\n")).unwrap();
+        let restored = StateAggregator::new();
+        let mut files = HashMap::new();
+        poll_codex_sessions(&restored, &mut files, true, &roots, &[]).unwrap();
+        assert_eq!(restored.session_status("desktop"), Some(Status::Working));
+        fs::write(&next, format!("{meta}\n{start}\n{done}\n")).unwrap();
+        poll_codex_sessions(&restored, &mut files, false, &roots, &[]).unwrap();
+        assert_eq!(restored.session_status("desktop"), Some(Status::Done));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
