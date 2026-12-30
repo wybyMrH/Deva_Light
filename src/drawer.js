@@ -1,20 +1,10 @@
+import { setName } from "./marquee.js";
 import { pulsing } from "./waiting.js";
 import { groupsFor } from "./hover.js";
 import { flashing, retrying } from "./retry.js";
 
 let expanded = null;
 const numbers = new Map();
-
-export function measureName(box) {
-  requestAnimationFrame(() => {
-    if (!box.isConnected || !box.clientWidth) return;
-    const text = box.firstElementChild;
-    const distance = text.scrollWidth - box.clientWidth;
-    box.classList.toggle("overflow-name", distance > 1);
-    box.style.setProperty("--distance", -distance + "px");
-    box.style.setProperty("--duration", Math.max(4, distance / 26 + 2) + "s");
-  });
-}
 
 let currentDrawerProjectId = null;
 
@@ -59,7 +49,8 @@ export function updateDrawer(drawerRoot, sessions, projectLabel = "") {
   if (!content || !panel) return;
 
   if (title) {
-    title.textContent = projectLabel ? `${projectLabel} · 会话` : "会话列表";
+    setName(title, projectLabel ? `${projectLabel} · 会话` : "会话列表");
+    title.title = title.textContent;
   }
 
   const signature = JSON.stringify(sessions.map(s => [s, !!flashing(s)]));
@@ -115,8 +106,7 @@ function createSessionRow(session) {
   const detail = document.createElement("span");
   detail.className = "session-tool";
   const title = formatToolLabel(session.tool);
-  name.textContent = title;
-  if (session.task_name) name.textContent += " · " + session.task_name;
+  setName(name, session.task_name ? title + " · " + session.task_name : title);
   detail.textContent = obs?.disconnected ? "连接中断" : obs?.interrupted ? "已停止" :
     pendingAction?.title || error || labels[session.status] || "";
   row.title = [title,formatOrigin(session.monitor_origin),shortenSessionId(session.session_id),
@@ -146,6 +136,7 @@ function createSessionRow(session) {
     });
   }
 
+  setName(detail, detail.textContent);
   row.append(indicator, info);
   return row;
 }
@@ -247,9 +238,8 @@ export function updateProjects(panel, projects) {
     const [row, children] = item.children;
     const [indicator, name] = row.children;
     const label = projectName(project);
-    if (name.textContent !== label) name.firstElementChild.textContent = label;
+    setName(name, label);
     name.title = projectTooltip(project);
-    measureName(name);
     row.classList.toggle("attention", pulsing(project));
     updateIndicator(indicator, project);
     const hasAgents = project.sessions?.some(s => s.subagents?.length && !s.observation?.disconnected);
@@ -283,7 +273,7 @@ export function updateProjects(panel, projects) {
         }
         for (const agent of group.rows) {
           const line = document.createElement("div");
-          line.textContent = agent.name;
+          setName(line, agent.name);
           line.title = agent.name;
           children.append(line);
         }
@@ -306,7 +296,6 @@ function createProjectRow(id) {
   const indicator = document.createElement("button");
   const name = document.createElement("button");
   name.className = "project-name";
-  name.append(document.createElement("span"));
   row.append(indicator, name);
   const children = document.createElement("div");
   children.className = "project-agents";

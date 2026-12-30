@@ -6,8 +6,8 @@
 }
 @keyframes drawer-in {from {opacity:0;transform:translateX(-5px)}}
 .drawer-header {display:flex;align-items:center;justify-content:space-between;padding:10px 12px 10px 16px;border-bottom:1px solid var(--line)}
-.drawer-title {font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.drawer-close {background:none;border:0;color:var(--muted);cursor:pointer;font-size:18px;line-height:24px;width:24px;border-radius:6px}
+.drawer-title {font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:clip}
+.drawer-close {flex:none;background:none;border:0;color:var(--muted);cursor:pointer;font-size:18px;line-height:24px;width:24px;border-radius:6px}
 .drawer-content {padding:6px;overflow:auto;max-height:270px;scrollbar-width:thin}
 .session-row {display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;transition:background .15s}
 .drawer-close:hover,.session-row:hover {background:var(--wash)}
@@ -17,8 +17,8 @@
 .session-status.status-waiting {background:#dfa130}
 .session-status.status-error {background:#cf4242}
 .session-status.status-done {background:#e1847f}
-.session-info {display:grid;gap:3px;min-width:0}
-.session-name,.session-tool {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.session-info {flex:1;display:grid;grid-template-columns:minmax(0,1fr);gap:3px;min-width:0}
+.session-name,.session-tool {white-space:nowrap;text-overflow:clip;overflow:hidden}
 .session-name {font-weight:600}
 .session-tool {font-size:12px;color:var(--muted)}
 
@@ -92,9 +92,8 @@ body.compact {padding:8px 10px 10px}
   background:linear-gradient(90deg,#df5149 50%,#21a975 50%);
 }
 .project-name {max-width:calc(100% - var(--indicator));min-width:0;flex:1;text-align:left;margin-right:0;white-space:nowrap;overflow:hidden}
-.project-name span,.light-label span {display:inline-block;white-space:nowrap;vertical-align:middle}
 .project-agents {margin:2px 6px 4px 14px;padding-left:15px;border-left:1px solid #bfdcd1;font-size:13px;line-height:24px;color:var(--muted);animation:drawer-in .16s ease-out}
-.project-agents div {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-agents div {overflow:hidden;text-overflow:clip;white-space:nowrap}
 .project-agents strong {font-size:11px;color:var(--mint)}
 
 @media (prefers-reduced-motion:no-preference) {
@@ -112,17 +111,44 @@ body.compact {padding:8px 10px 10px}
 .projects .drawer-content:has(section:nth-child(5)) {padding-right:0}
 .project-row {margin:0;--indicator:30px}
 .project-name {display:flex;align-items:center;line-height:20px}
-.project-name span {flex:none}
 .projects .drawer-content:has(> section:only-child) .project-row {justify-content:center;padding-right:6px}
 .projects .drawer-content:has(> section:only-child) .project-name {flex:0 1 auto}
 .project-agents {border-color:var(--line)}
-.attention .light-housing,.project-row.attention {
-  outline:2px solid #e8a21b;outline-offset:-2px;
+/* Inset outlines and shadows stay beneath the text and inside the current row. */
+.attention .light-housing,.project-row.attention,
+.traffic-light.status-error .light-housing,.project-row:has(> .status-error) {
+  --edge:#eb9700;
+  --rim:#ffbb36;
+  --halo:#ffbd3575;
+  outline:2px solid var(--edge);
+  outline-offset:-2px;
 }
+.traffic-light.status-error .light-housing,.project-row:has(> .status-error) {
+  --edge:#dc473d;
+  --rim:#ff7769;
+  --halo:#ff695c66;
+}
+.project-indicator.status-error::before {background:#e53e36}
 @media (prefers-reduced-motion:no-preference) {
-  .attention .light-housing,.project-row.attention {animation:attention 1.6s ease-in-out infinite}
+  .attention .light-housing,.project-row.attention,
+  .traffic-light.status-error .light-housing,.project-row:has(> .status-error) {
+    animation:row-alert .95s ease-in-out infinite;
+  }
+  #dock:has(> .status-working:not(.retrying)) {
+    animation:working-glow 3.2s ease-in-out infinite;
+  }
 }
-@keyframes attention {50% {outline-color:#e8a21b29}}
+@keyframes row-alert {
+  0%,100% {
+    outline-color:var(--edge);
+    box-shadow:inset 0 0 0 3px var(--rim),inset 0 0 13px 3px var(--halo);
+  }
+  50% {outline-color:transparent;box-shadow:inset 0 0 0 1px transparent,inset 0 0 5px transparent}
+}
+@keyframes working-glow {
+  0%,100% {box-shadow:inset 0 0 0 1px #21a9750a,inset 0 0 6px transparent}
+  50% {box-shadow:inset 0 0 0 1.5px #21a97575,inset 0 0 10px #35c58740}
+}
 body.docked {padding:0}
 #dock {
   position:fixed;bottom:0;left:0;width:162px;height:34px;background:var(--mist);

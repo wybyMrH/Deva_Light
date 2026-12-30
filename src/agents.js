@@ -1,3 +1,4 @@
+import { setName } from "./marquee.js";
 const {core,event,webviewWindow}=window.__TAURI__;
 const panel=document.querySelector("main");
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
@@ -19,7 +20,11 @@ function update(groups) {
   for (const item of rows) {
     const el=before.get(item.key)?.el || document.createElement(item.title?"h2":"div");
     el.dataset.key=item.key;
-    if (el.textContent!==item.name) el.textContent=item.name;
+    if (item.title) el.textContent=item.name;
+    else {
+      if (!el.firstElementChild) el.append(document.createElement("span"));
+      setName(el.firstElementChild,item.name);
+    }
     el.title=item.name;
     if (el!==next) panel.insertBefore(el,next);
     next=el.nextSibling;

@@ -137,10 +137,10 @@ curl -sL https://github.com/wybyMrH/Deva_Light/releases/latest/download/install-
 
 ### 应用内自动更新
 
-1. 启动后自动检测 GitHub Release 更新并通知
+1. 空闲时自动检测 GitHub Release 更新并通知，安装前再次确认空闲。
 2. 托盘 → **检查更新**，或 **设置 → 关于 → 立即更新并重启**
 
-详见 [docs/UPDATER.md](docs/UPDATER.md)。
+从 v0.4.1 起，默认使用环境变量或系统代理。更改 **设置 → 关于 → 网络代理** 后保存即可生效。详见 [docs/UPDATER.md](docs/UPDATER.md)。
 
 ---
 

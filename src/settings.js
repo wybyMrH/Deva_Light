@@ -479,7 +479,9 @@ async function loadAppVersion() {
   }
 }
 
+let updateCheck = 0;
 async function checkForUpdates(manual) {
+  const ticket = ++updateCheck;
   if (manual) {
     setBusy(true);
     reportUpdate("正在检查更新…", null);
@@ -487,6 +489,7 @@ async function checkForUpdates(manual) {
 
   try {
     const update = await invoke("check_for_update");
+    if (ticket !== updateCheck) return null;
     if (update) {
       showUpdateAvailable(update);
       if (manual) {
@@ -504,7 +507,7 @@ async function checkForUpdates(manual) {
     }
     return null;
   } catch (error) {
-    if (manual) {
+    if (manual && ticket === updateCheck) {
       reportUpdate(String(error), false);
     }
     return null;
@@ -575,6 +578,12 @@ function renderUpdateProgress(progress) {
   if (!progress) return;
 
   updateProgressWrapEl.hidden = false;
+
+  if (progress.phase === "deferred") {
+    updateProgressWrapEl.hidden = true;
+    reportUpdate("已推迟自动安装，空闲后再检查。", null);
+    return;
+  }
 
   if (progress.phase === "installing") {
     updateProgressFillEl.style.width = "100%";

@@ -20,3 +20,19 @@
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { animation-duration:.01ms!important; transition-duration:.01ms!important; }
 }
+
+.name-viewport {
+  display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:clip;
+}
+.name-viewport > span {display:inline-block;vertical-align:middle;width:max-content;flex:none;white-space:nowrap}
+.name-viewport.overflow-name {text-align:left}
+@media (prefers-reduced-motion:no-preference) {
+  .overflow-name > span {animation:read-name var(--duration) linear infinite alternate}
+}
+@media (prefers-reduced-motion:reduce) {
+  html .name-viewport.overflow-name {overflow-x:auto;scrollbar-width:none}
+}
+@keyframes read-name {
+  0%,10% {transform:translateX(0)}
+  90%,100% {transform:translateX(var(--distance))}
+}

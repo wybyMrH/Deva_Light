@@ -13,6 +13,6 @@ main.open {opacity:1;transform:none;transition-duration:200ms;transition-timing-
 main:hover {scrollbar-color:var(--line) transparent}
 main::-webkit-scrollbar {width:4px}
 main:hover::-webkit-scrollbar-thumb {background:var(--line);border-radius:4px}
-div {line-height:28px; font-size:13px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
-div::before {content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--tone);margin:0 10px 2px 4px}
+div {display:flex;align-items:center;line-height:28px; font-size:13px; overflow:hidden; white-space:nowrap;}
+div::before {flex:none;content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--tone);margin:0 10px 2px 4px}
 h2 {font-size:12px;color:var(--muted);line-height:24px;margin:0;font-weight:600}

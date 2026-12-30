@@ -58,6 +58,7 @@ jobs:
           node --check src/retry.js
           node --check src/waiting.js
           node --check src/theme.js
+          node --check src/marquee.js
           node --check src/hover.js
           node --check src/icons.js
           node --test collector/tests/*.mjs

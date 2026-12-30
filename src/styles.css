@@ -249,7 +249,7 @@ body {
 }
 
 .traffic-light.status-error .lamp.red.on {
-  animation: error-red-flash 1.15s ease-in-out infinite;
+  animation: error-red-flash .95s ease-in-out infinite;
 }
 
 .lamp.yellow.on {
@@ -349,18 +349,11 @@ body {
 .origin-chip.disconnected { background: #535863; color: white; }
 .traffic-light.disconnected .lamp { filter: grayscale(1); opacity: .55; animation: none; }
 
-.overflow-name {text-align:left}
 @media (prefers-reduced-motion:no-preference) {
-  .overflow-name span {animation:read-name var(--duration) ease-in-out infinite alternate}
-  .traffic-light.retrying .lamp.on,.tool-chip.retrying,.project-indicator.status-error::before {animation:retry-pulse 1.2s ease-in-out infinite}
+  .traffic-light.retrying .lamp.on,.tool-chip.retrying {animation:retry-pulse 1.2s ease-in-out infinite}
 }
 .tool-chip.retrying {box-shadow:0 0 0 1px #ef655e}
 @keyframes retry-pulse {50% {opacity:.35}}
-@keyframes read-name {
-  0%,15% {transform:translateX(0)}
-  85%,100% {transform:translateX(var(--distance))}
-}
-
 .traffic-light .light-housing {
   box-shadow:inset 0 0 0 1px var(--line),0 3px 9px #18273824;
 }

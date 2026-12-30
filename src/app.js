@@ -1,3 +1,4 @@
+import { setName } from "./marquee.js";
 import { priority, pulsing, silence, syncWaiting } from "./waiting.js";
 import { acknowledge, flashing, retrying, syncRetries } from "./retry.js";
 import { icon } from "./icons.js";
@@ -5,7 +6,6 @@ import { watchAgents } from "./hover.js";
 import {
   createDrawer,
   updateIndicator,
-  measureName,
   updateProjects,
   collapseAgents,
   updateDrawer,
@@ -131,7 +131,7 @@ function renderDock() {
   dock.dataset.first = first?.project_id || "";
   const project = lights.find(p => p.project_id === selection) || first;
   const name = project ? projectName(project) : "Deva Light";
-  if (dockName.textContent !== name) dockName.firstElementChild.textContent = name;
+  setName(dockName,name);
   dockName.title = (project ? projectTooltip(project) : name) + " · 点击查看项目 · 滚轮切换";
   dockName.setAttribute("aria-expanded",String(expanded));
   dockCount.hidden = lights.length < 2;
@@ -140,7 +140,6 @@ function renderDock() {
   updateIndicator(indicator, project || {status:"Idle"});
   dock.classList.toggle("idle", !project);
   dock.classList.toggle("attention", !!project && pulsing(project));
-  measureName(dockName);
 }
 
 function closeOverlays() {
@@ -578,13 +577,7 @@ function updateProjectLight(root, lightState) {
   const label = root.querySelector(".light-label");
   if (label) {
     const name = projectName(lightState);
-    if (label.dataset.name !== name) {
-      label.dataset.name = name;
-      const text = document.createElement("span");
-      text.textContent = name;
-      label.replaceChildren(text);
-      measureName(label);
-    }
+    setName(label, name);
     label.title = sessionsWithAgents(lightState) ? "" : projectTooltip(lightState);
   }
 

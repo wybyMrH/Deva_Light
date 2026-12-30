@@ -56,6 +56,31 @@ with sync_playwright() as pw:
         const text=e.querySelectorAll(".project-name span")[0];
         return Math.abs(e.offsetWidth-text.offsetWidth-48)<=1;
     }""")
+    # The brighter halo stays inside the waiting row, leaving the text alone.
+    assert rows.first.evaluate("""row=>{
+        const pulse=row.getAnimations().find(a=>a.animationName==='row-alert');
+        pulse.pause();
+        const sample=t=>{
+          pulse.currentTime=t;
+          const label=getComputedStyle(row.querySelector('.project-name'));
+          return [getComputedStyle(row).boxShadow,label.color,label.opacity];
+        };
+        const [peak,quiet]=[sample(0),sample(475)];
+        return pulse.effect.getTiming().duration===950 && peak[0]!==quiet[0] &&
+          peak[0].includes("inset") && peak[1]===quiet[1] && peak[2]===quiet[2] &&
+          getComputedStyle(row.parentNode.nextElementSibling.firstElementChild).boxShadow==="none";
+    }""")
+    def check_marquee(selector):
+        page.wait_for_function("""s=>document.querySelector(s)?.firstElementChild
+            ?.getAnimations().some(a=>a.animationName==='read-name')""", arg=selector)
+        assert page.locator(selector).first.evaluate("""box=>{
+            const text=box.firstElementChild;
+            const anim=text.getAnimations().find(a=>a.animationName==='read-name');
+            anim.pause();
+            anim.currentTime=anim.effect.getTiming().duration;
+            return Math.abs(text.getBoundingClientRect().right-box.getBoundingClientRect().right)<1.5;
+        }""")
+    check_marquee("#projects .project-name.overflow-name")
     alert = page.locator(".project-indicator.retrying")
     colors = alert.evaluate("""el=>{
         const pulse=el.getAnimations({subtree:true}).find(a=>a.animationName==='retry-colors');
@@ -75,8 +100,10 @@ with sync_playwright() as pw:
         assert rows.count() == n
         assert not page.locator(".traffic-light:visible").count()
     name = page.locator("#projects .project-name").last
+    page.evaluate("states[0].sessions[0].subagents[0].name='Long agent name '.repeat(4); count(2)")
     name.click()
     page.locator(".project-agents:visible").wait_for()
+    check_marquee("#projects .project-agents:not([hidden]) div")
     page.evaluate("window.dispatchEvent(new Event('blur'))")
     assert rows.count() == 2 and not page.locator(".project-agents:visible").count()
     name.click(button="right")
@@ -119,12 +146,24 @@ with sync_playwright() as pw:
     assert page.evaluate('document.documentElement.dataset.theme') == 'mist'
     page.evaluate("""document.querySelector('#dock').dispatchEvent(new WheelEvent("wheel",{deltaY:1}))""")
     assert page.locator("#dock .project-name").inner_text() == "InvarSCD"
+    page.evaluate("states[0].sessions[0].observation.retrying=false;count(2)")
+    dock_animation = lambda: page.locator("#dock").evaluate("el=>getComputedStyle(el).animationName")
+    assert dock_animation() == "working-glow"
+    page.evaluate("states[0].status='Error';count(2)")
+    assert dock_animation() == "row-alert"
+    page.evaluate("states[0].status='Done';count(2)")
+    assert dock_animation() == "none"
+    page.evaluate("states[0].status='Working';count(2)")
     page.evaluate("""delete states[0].sessions[0].observation;states[0].sessions[0].subagents=[];
         states[0].sessions[0].task_name='首次命名';count(2)""")
     assert page.locator("#dock .project-name").inner_text() == "首次命名"
     page.evaluate("mode('compact')")
     page.evaluate("states[0].sessions[0].task_name='新标题';count(2)")
     assert rows.last.inner_text() == "新标题"
+    assert rows.last.evaluate("el=>getComputedStyle(el).animationName") == "none"
+    page.evaluate("states[0].status='Error';count(2)")
+    assert rows.last.evaluate("el=>getComputedStyle(el).animationName") == "row-alert"
+    page.evaluate("states[0].status='Working';count(2)")
     page.evaluate("mode('parallel')")
     first = page.locator('.traffic-light[data-project-id=id0] .light-label')
     assert first.inner_text() == "新标题"
@@ -133,6 +172,12 @@ with sync_playwright() as pw:
     assert first.inner_text() == "InvarSCD"
     assert "另一个会话" in first.get_attribute("title")
     page.set_viewport_size({"width":860,"height":640})
+    page.evaluate("states[0].sessions[1].task_name='很长的会话标题'.repeat(6);count(2)")
+    page.locator('[data-project-id=id0].traffic-light .session-badge').click()
+    check_marquee("#drawer .session-name.overflow-name")
+    page.emulate_media(reduced_motion="reduce")
+    assert not page.locator('#drawer .session-name.overflow-name span').first.evaluate("el=>el.getAnimations().length")
+
     page.add_init_script("""
       window.ui={displayMode:"compact",theme:"pearl",taskbarSupported:true,taskbarSnapEnabled:true};
       window.__TAURI__.core.invoke=async(cmd,args)=>{

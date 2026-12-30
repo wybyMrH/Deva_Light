@@ -3,7 +3,7 @@
 use deva_light::aggregator::StateAggregator;
 use deva_light::app_lock::AppLock;
 use deva_light::cache_cleanup;
-use deva_light::config::{apply_configured_proxy_to_env, load_app_config};
+use deva_light::config::load_app_config;
 use deva_light::http_server::{existing_instance_is_healthy, HttpServerController};
 use deva_light::logging::{log_error, log_info, log_warn};
 use deva_light::types::Status;
@@ -24,7 +24,6 @@ mod dock;
 mod ipc;
 
 fn main() {
-    apply_configured_proxy_to_env();
     if let Err(error) = cache_cleanup::cleanup_if_enabled() {
         log_warn("cache_cleanup", format!("startup cleanup failed: {error}"));
     }

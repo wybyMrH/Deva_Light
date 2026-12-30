@@ -343,12 +343,12 @@
             <article class="card">
               <h2>网络代理</h2>
               <p class="card-intro">
-                资讯面板和自动更新使用的代理地址（如 http://127.0.0.1:7890）。留空则直连。资讯改后即时生效，自动更新需重启应用。
+                资讯面板和自动更新使用的代理地址（如 http://127.0.0.1:7890）。留空时使用环境变量或系统代理。保存后再次检查更新即可生效。
               </p>
               <label class="row stack-row">
                 <span>
                   <strong>代理地址</strong>
-                  <small>留空直连</small>
+                  <small>支持 HTTP 和 HTTPS</small>
                 </span>
                 <input id="proxy-url" type="text" placeholder="http://127.0.0.1:7890" />
               </label>
