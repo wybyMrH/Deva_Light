@@ -56,7 +56,7 @@ fn configure(home: &Path, base: &Path, install: bool) -> io::Result<()> {
     }
     if install {
         fs::create_dir_all(&plugin)?;
-        atomic(&plugin.join("package.json"),br#"{"name":"deva-light-opencode","type":"module","version":"0.3.1","exports":{"./tui":"./tui.js"}}"#)?;
+        atomic(&plugin.join("package.json"),br#"{"name":"deva-light-opencode","type":"module","version":"0.3.2","exports":{"./tui":"./tui.js"}}"#)?;
         atomic(&plugin.join("tui.js"), include_bytes!("../tui.js"))?;
         fs::create_dir_all(config.parent().unwrap())?;
     }

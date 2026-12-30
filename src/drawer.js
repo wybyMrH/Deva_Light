@@ -16,7 +16,6 @@ export function measureName(box) {
 }
 
 let currentDrawerProjectId = null;
-let drawerMode = "sessions";
 
 /**
  * Create drawer element for a project
@@ -53,7 +52,6 @@ export function createDrawer() {
  * Update drawer content with sessions
  */
 export function updateDrawer(drawerRoot, sessions, projectLabel = "") {
-  drawerMode = "sessions";
   const panel = drawerRoot.querySelector(".session-drawer");
   const content = drawerRoot.querySelector(".drawer-content");
   const title = drawerRoot.querySelector(".drawer-title");
@@ -63,7 +61,6 @@ export function updateDrawer(drawerRoot, sessions, projectLabel = "") {
     title.textContent = projectLabel ? `${projectLabel} · 会话` : "会话列表";
   }
 
-  panel.classList.remove("projects");
   const signature = JSON.stringify(sessions.map(s => [s, !!flashing(s)]));
   if (content.signature === signature) return;
   content.signature = signature;
@@ -199,15 +196,15 @@ function acknowledge(sessions) {
   window.dispatchEvent(new CustomEvent("retry-ack", {detail:sessions}));
 }
 
-export function updateProjectDrawer(drawerRoot, projects) {
-  const panel = drawerRoot.querySelector(".session-drawer");
-  panel.classList.add("projects");
-  panel.querySelector(".drawer-title").textContent = `项目列表 · ${projects.length}`;
+export function collapseAgents() {
+  expanded = null;
+  numbers.clear();
+}
+
+export function updateProjects(panel, projects) {
   const content = panel.querySelector(".drawer-content");
-  if (content.signature != null) {
-    content.replaceChildren();
-    content.signature = null;
-  }
+  panel.querySelector(".standby").hidden = projects.length > 0;
+  content.hidden = !projects.length;
   const previous = new Map([...content.children].map(el => [el.dataset.projectId, el]));
   const scroll = content.scrollTop;
   if (!projects.some(p => p.project_id === expanded)) expanded = null;
@@ -227,16 +224,22 @@ export function updateProjectDrawer(drawerRoot, projects) {
     indicator.className = "project-indicator status-" + project.status.toLowerCase() + (alert ? " retrying" : "");
     indicator.title = alert ? "正在重连 · 点击确认" : state[project.status];
     indicator.setAttribute("aria-label",indicator.title);
-    indicator.disabled = !alert;
-    indicator.onclick = () => acknowledge(project.sessions);
+    const confirmable = isConfirmableStatus(project.status) &&
+      !(project.status === "Waiting" && project.sessions?.some(s => s.pending_action || s.pendingAction));
+    indicator.setAttribute("aria-disabled", String(!alert && !confirmable));
+    indicator.onclick = () => {
+      if (alert) acknowledge(project.sessions);
+      else if (confirmable) window.__TAURI__?.core.invoke("confirm_light", {projectId:id});
+    };
     const hasAgents = project.sessions?.some(s => s.subagents?.length && !s.observation?.disconnected);
     if (!hasAgents && expanded === id) expanded = null;
-    name.disabled = !hasAgents;
+    name.setAttribute("aria-disabled", String(!hasAgents));
     name.setAttribute("aria-expanded",String(expanded === id));
     name.onclick = () => {
+      if (!hasAgents) return;
       numbers.clear();
       expanded = expanded === id ? null : id;
-      updateProjectDrawer(drawerRoot, projects);
+      updateProjects(panel, projects);
       if (expanded === id) {
         const top = item.offsetTop;
         const bottom = top + Math.min(item.offsetHeight, content.clientHeight - 12);
@@ -289,27 +292,12 @@ function createProjectRow(id) {
   return item;
 }
 
-export function showProjectDrawer(drawerRoot, projects) {
-  drawerMode = "projects";
-  currentDrawerProjectId = "__projects__";
-  drawerRoot.hidden = false;
-
-  const panel = drawerRoot.querySelector(".session-drawer");
-  if (panel) {
-    panel.hidden = false;
-  }
-
-  updateProjectDrawer(drawerRoot, projects);
-  notifyVisibilityChange();
-}
-
 export function showDrawer(
   projectId,
   drawerRoot,
   sessions,
   projectLabel = "",
 ) {
-  drawerMode = "sessions";
   currentDrawerProjectId = projectId;
   drawerRoot.hidden = false;
 
@@ -329,8 +317,6 @@ export function hideDrawer() {
   const drawerRoot = document.getElementById("drawer");
   if (!drawerRoot) return;
 
-  expanded = null;
-  numbers.clear();
   drawerRoot.hidden = true;
   const panel = drawerRoot.querySelector(".session-drawer");
   if (panel) {
@@ -338,12 +324,7 @@ export function hideDrawer() {
   }
 
   currentDrawerProjectId = null;
-  drawerMode = "sessions";
   notifyVisibilityChange();
-}
-
-export function getDrawerMode() {
-  return drawerMode;
 }
 
 export function isDrawerOpen() {

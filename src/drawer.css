@@ -49,16 +49,20 @@
 }
 
 .session-drawer.projects {width:228px;color-scheme:light}
-.projects .drawer-header {height:40px;padding:0 10px 0 16px}
+body.compact {padding:8px 10px 10px}
+#projects {flex:none;cursor:grab;animation:none}
+#projects:active {cursor:grabbing}
+.projects .standby {padding:14px 18px;font-weight:600;color:var(--muted)}
 .projects .drawer-content {
   position:relative;max-height:164px;
   overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
   scrollbar-color:#b6d2c8 transparent;
 }
-.project-row {height:38px;display:flex;align-items:center;border-radius:8px;cursor:default;transition:background .15s}
+.project-row {height:38px;display:flex;align-items:center;border-radius:8px;cursor:grab;transition:background .15s}
 .project-row:hover,.project-row:focus-within,.project-row:has([aria-expanded=true]) {background:var(--wash)}
 .project-row button {background:transparent;color:inherit;border:0;font:inherit;height:100%}
-.project-row button:enabled {cursor:pointer}
+.project-row button[aria-disabled="false"] {cursor:pointer}
+.project-row button[aria-disabled="true"] {cursor:grab}
 .project-row button:focus-visible {outline-offset:-2px;border-radius:7px}
 .project-indicator {width:32px;flex:none;display:grid;place-items:center}
 .project-indicator::before {content:"";width:9px;height:9px;border-radius:50%;background:#df7069}

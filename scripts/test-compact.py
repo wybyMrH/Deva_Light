@@ -1,0 +1,87 @@
+"""Run with Python Playwright and Chromium installed, from the repository root."""
+import mimetypes
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch()
+    page = browser.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_default_timeout(3000)
+
+    def serve(route):
+        path = Path("src") / route.request.url.split("/")[-1]
+        if path.is_file():
+            route.fulfill(path=str(path), content_type=mimetypes.guess_type(path)[0])
+        else:
+            route.abort()
+
+    page.route("http://localhost/**", serve)
+    page.add_init_script("""
+      window.listeners = {};
+      window.calls = [];
+      const all = ['InvarSCD','Stocksenses','Dense_Observation_Toolkit_Desktop_2026',
+        'Research','Notes','Dev'].map((name,i)=>({
+          project_id:'id'+i, project_label:name, status:i===1?'Waiting':'Working',
+          sessions:[{session_id:'ses'+i,tool:'Codex',status:i===1?'Waiting':'Working',
+            observation:{retrying:i===0},subagents:i===0?[{id:'a',name:'Atlas'}]:[]}]
+        }));
+      window.states=all;
+      window.count=n=>{states=all.slice(0,n);listeners['state-changed']({payload:states})};
+      window.mode=displayMode=>listeners['config-changed']({payload:{displayMode}});
+      window.__TAURI__={
+        event:{listen:(k,cb)=>listeners[k]=cb,emitTo:async()=>{}},
+        webviewWindow:{getCurrentWebviewWindow:()=>({
+          scaleFactor:async()=>1,startDragging:async()=>calls.push('drag')
+        })},
+        core:{invoke:async(cmd,args)=>{
+          if(cmd==='get_lights')return states;
+          if(cmd==='get_ui_config')return {displayMode:'compact'};
+          if(cmd==='resize_main_window')window.size=args;
+          calls.push([cmd,args]);
+        }}
+      };
+    """)
+    page.goto("http://localhost/index.html")
+    rows = page.locator(".project-row:visible")
+    page.wait_for_function("window.size?.height===184")
+    assert rows.count() == 6
+    assert page.locator(".traffic-light:visible,.drawer-header:visible,.session-badge:visible").count() == 0
+    assert page.locator("#projects .drawer-content").evaluate("e=>e.scrollHeight>e.clientHeight")
+    assert page.locator(".project-name.overflow-name").count() == 1
+    page.locator(".project-indicator.retrying").click()
+    assert page.locator(".project-indicator.retrying").count() == 0
+    for n, height in [(4,184),(1,76),(0,76),(2,108)]:
+        page.evaluate("n=>count(n)", n)
+        page.wait_for_function("h=>size.height===h", arg=height)
+        page.set_viewport_size(page.evaluate("size"))
+        assert rows.count() == n
+        assert not page.locator(".traffic-light:visible").count()
+    name = page.locator(".project-name").first
+    name.click()
+    page.locator(".project-agents:visible").wait_for()
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    assert rows.count() == 2 and not page.locator(".project-agents:visible").count()
+    name.click(button="right")
+    page.wait_for_function("size.height>250")
+    page.set_viewport_size(page.evaluate("size"))
+    page.locator("#menu button.destructive").click()
+    assert page.evaluate("calls.some(([cmd,a])=>cmd==='remove_light' && a.projectId==='id0')")
+    page.locator(".project-indicator").last.click()
+    assert page.evaluate("calls.some(([cmd,a])=>cmd==='confirm_light' && a.projectId==='id1')")
+    name.hover()
+    page.mouse.down()
+    page.mouse.move(180,30)
+    page.mouse.up()
+    assert page.evaluate("calls.includes('drag')")
+    assert not page.locator(".project-agents:visible").count()
+    page.evaluate("mode('parallel')")
+    page.wait_for_function("document.querySelectorAll('#lights-container:not([hidden]) [data-project-id]').length===2")
+    assert not rows.count()
+    page.evaluate("mode('compact')")
+    name.wait_for()
+    assert rows.count() == 2
+    assert not errors, errors
+    browser.close()

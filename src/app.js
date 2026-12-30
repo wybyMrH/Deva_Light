@@ -4,15 +4,14 @@ import { watchAgents } from "./hover.js";
 import {
   createDrawer,
   measureName,
-  updateProjectDrawer,
+  updateProjects,
+  collapseAgents,
   updateDrawer,
-  showProjectDrawer,
   showDrawer,
   hideDrawer,
   getBadgeText,
   shouldShowBadge,
   isDrawerOpen,
-  getDrawerMode,
   getCurrentDrawerProjectId,
 } from "./drawer.js";
 
@@ -24,7 +23,6 @@ const currentWindow =
 
 let lights = [];
 let displayMode = "parallel";
-let compactFocusProjectId = null;
 const lightElements = new Map();
 let lastWindowSize = { width: 0, height: 0 };
 let resizeFrame = 0;
@@ -39,6 +37,13 @@ const DRAG_THRESHOLD_PX = 5;
 const container = document.getElementById("lights-container");
 const menu = document.getElementById("menu");
 const drawer = document.getElementById("drawer");
+const projects = document.getElementById("projects");
+projects.addEventListener("contextmenu", event => {
+  event.preventDefault();
+  const row = event.target.closest("[data-project-id]");
+  if (row) showProjectMenu(event, row.dataset.projectId);
+  else showAppMenu(event);
+});
 const hover = watchAgents(container, () => !menu.hidden || !drawer.hidden || isDragging);
 const appHandle = createAppHandle();
 container.appendChild(appHandle);
@@ -57,13 +62,19 @@ tauriEvent?.listen("config-changed", (event) => {
   const nextMode = event.payload?.displayMode || "parallel";
   if (nextMode !== displayMode) {
     displayMode = nextMode;
-    compactFocusProjectId = null;
+    collapseAgents();
+    hideMenu();
+    hover.close();
     hideDrawer();
   }
   void uiConfigReady.then(() => render());
 });
 
 function closeOverlays() {
+  if (!projects.hidden) {
+    collapseAgents();
+    updateProjects(projects, lights);
+  }
   if (!menu.hidden) hideMenu();
   if (isDrawerOpen()) hideDrawer();
 }
@@ -99,8 +110,7 @@ document.addEventListener("click", (event) => {
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
-    hideMenu();
-    hideDrawer();
+    closeOverlays();
   }
 });
 
@@ -110,6 +120,12 @@ let suppressClick = false;
 let pendingDrag = null;
 
 document.addEventListener("pointerdown", async (event) => {
+  suppressClick = false;
+  if (event.button === 0 && !menu.hidden && projects.contains(event.target)) {
+    hideMenu();
+    suppressClick = true;
+    return;
+  }
   if (!shouldStartDrag(event)) return;
 
   // Standby: native drag on pointerdown. Project lights: defer so clicks still work.
@@ -127,6 +143,14 @@ document.addEventListener("pointerdown", async (event) => {
     event.currentTarget.setPointerCapture?.(event.pointerId);
   } catch {}
 });
+
+document.addEventListener("click", event => {
+  if (suppressClick && event.detail) {
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    suppressClick = false;
+  }
+}, true);
 
 document.addEventListener("pointermove", async (event) => {
   if (pendingDrag && event.pointerId === pendingDrag.pointerId) {
@@ -192,10 +216,6 @@ async function beginWindowDrag(event) {
   } catch {}
 }
 
-function statusPriority(status) {
-  return ({ Error: 3, Waiting: 4, Working: 2, Done: 1, Idle: 0 }[status] ?? 0);
-}
-
 function isRedStatus(status) {
   return status === "Error" || status === "Done" || status === "Idle";
 }
@@ -204,20 +224,9 @@ function isConfirmableStatus(status) {
   return status === "Error" || status === "Waiting" || status === "Done";
 }
 
-function lightsForDisplay() {
-  if (displayMode !== "compact" || !lights.length) return lights;
-  const priority = light => retrying(light) ? 2.5 : statusPriority(light.status);
-  const top = Math.max(...lights.map(priority));
-  const focused = lights.find(l => l.project_id === compactFocusProjectId && priority(l) === top)
-    || lights.find(l => priority(l) === top);
-  compactFocusProjectId = focused.project_id;
-  return [focused];
-}
-
 function toggleSessionDrawer(projectId, lightState) {
   if (
     isDrawerOpen() &&
-    getDrawerMode() === "sessions" &&
     getCurrentDrawerProjectId() === projectId
   ) {
     hideDrawer();
@@ -234,9 +243,14 @@ function toggleSessionDrawer(projectId, lightState) {
 
 function render() {
   syncRetries(lights);
-  const displayLights = lightsForDisplay();
+  const compact = displayMode === "compact";
+  projects.hidden = !compact;
+  container.hidden = compact;
+  document.body.classList.toggle("compact", compact);
+  if (compact) updateProjects(projects, lights);
+  const displayLights = compact ? [] : lights;
   const visibleProjectIds = new Set(displayLights.map((light) => light.project_id));
-  appHandle.hidden = lights.length > 0;
+  appHandle.hidden = compact || lights.length > 0;
 
   for (const light of displayLights) {
     let element = lightElements.get(light.project_id);
@@ -259,17 +273,12 @@ function render() {
   for (const [projectId, element] of lightElements) {
     element.classList.toggle(
       "is-drawer-active",
-      isDrawerOpen() &&
-        ((getDrawerMode() === "projects" &&
-          displayMode === "compact" &&
-          projectId === compactFocusProjectId) ||
-          (getDrawerMode() === "sessions" &&
-            projectId === getCurrentDrawerProjectId())),
+      isDrawerOpen() && projectId === getCurrentDrawerProjectId(),
     );
   }
 
   hover.sync();
-  if (isDrawerOpen() && getDrawerMode() === "sessions") {
+  if (isDrawerOpen()) {
     const drawerProjectId = getCurrentDrawerProjectId();
     const drawerLight = lights.find(
       (light) => light.project_id === drawerProjectId,
@@ -289,16 +298,18 @@ function render() {
     }
   }
 
-  if (
-    isDrawerOpen() &&
-    getDrawerMode() === "projects" &&
-    displayMode === "compact"
-  ) {
-    if (lights.length) updateProjectDrawer(drawer, lights);
-    else hideDrawer();
-  }
-
   scheduleWindowResize();
+}
+
+function showAppMenu(event) {
+  showMenu(event.clientX, event.clientY, [
+    ["刷新状态", () => reconcileLights()],
+    ["休息一下", () => safeInvoke("open_news")],
+    ["设置", () => safeInvoke("open_settings", { panel: null })],
+    ["检查更新", () => safeInvoke("open_settings", { panel: "about" })],
+    ["诊断", () => showDiagnostics()],
+    ["退出", () => safeInvoke("quit_app")],
+  ]);
 }
 
 function createAppHandle() {
@@ -312,17 +323,21 @@ function createAppHandle() {
 
   root.addEventListener("contextmenu", (event) => {
     event.preventDefault();
-    showMenu(event.clientX, event.clientY, [
-      ["刷新状态", () => reconcileLights()],
-      ["休息一下", () => safeInvoke("open_news")],
-      ["设置", () => safeInvoke("open_settings", { panel: null })],
-      ["检查更新", () => safeInvoke("open_settings", { panel: "about" })],
-      ["诊断", () => showDiagnostics()],
-      ["退出", () => safeInvoke("quit_app")],
-    ]);
+    showAppMenu(event);
   });
 
   return root;
+}
+
+function showProjectMenu(event, projectId) {
+  showMenu(event.clientX, event.clientY, [
+    ["打开", () => safeInvoke("open_project", { projectId })],
+    ["复制路径", () => copyProjectPath(projectId)],
+    ["刷新状态", () => reconcileLights()],
+    ["休息一下", () => safeInvoke("open_news")],
+    ["设置", () => safeInvoke("open_settings")],
+    ["移除", () => safeInvoke("remove_light", { projectId })],
+  ]);
 }
 
 function createProjectLight(lightState) {
@@ -344,11 +359,6 @@ function createProjectLight(lightState) {
   root.appendChild(badge);
 
   root.addEventListener("click", (event) => {
-    if (suppressClick) {
-      suppressClick = false;
-      return;
-    }
-
     const projectId = root.dataset.projectId;
     const status = root.dataset.status;
     const sessions = root.lightState?.sessions || [];
@@ -357,20 +367,6 @@ function createProjectLight(lightState) {
       event.stopPropagation();
       acknowledge(sessions);
       render();
-      return;
-    }
-
-    if (displayMode === "compact") {
-      event.stopPropagation();
-      hideMenu();
-      if (sessions.length === 1 && isConfirmableStatus(status) &&
-          event.target.closest(".lamp.on") && !hasPendingAction(sessions)) {
-        safeInvoke("confirm_light", { projectId });
-      } else if (isDrawerOpen()) {
-        hideDrawer();
-      } else {
-        showProjectDrawer(drawer, lights);
-      }
       return;
     }
 
@@ -441,14 +437,7 @@ function createProjectLight(lightState) {
       hideDrawer();
     }
     const projectId = root.dataset.projectId;
-    showMenu(event.clientX, event.clientY, [
-      ["打开", () => safeInvoke("open_project", { projectId })],
-      ["复制路径", () => copyProjectPath(projectId)],
-      ["刷新状态", () => reconcileLights()],
-      ["休息一下", () => safeInvoke("open_news")],
-      ["设置", () => safeInvoke("open_settings")],
-      ["移除", () => safeInvoke("remove_light", { projectId })],
-    ]);
+    showProjectMenu(event, projectId);
   });
 
   updateProjectLight(root, lightState);
@@ -522,11 +511,7 @@ function updateProjectLight(root, lightState) {
   const badge = root.querySelector(".session-badge");
   const sessions = lightState.sessions || [];
   if (badge) {
-    if (displayMode === "compact" && lights.length > 1) {
-      badge.textContent = `${lights.length}`;
-      badge.title = "点击打开项目列表";
-      badge.classList.remove("hidden");
-    } else if (displayMode === "parallel" && shouldShowBadge(sessions)) {
+    if (shouldShowBadge(sessions)) {
       badge.textContent = getBadgeText(sessions, displayMode);
       badge.title =
         displayMode === "parallel"
@@ -751,7 +736,9 @@ function hideMenu() {
 }
 
 window.addEventListener("resize", scheduleWindowResize);
-new ResizeObserver(scheduleWindowResize).observe(drawer);
+const observer = new ResizeObserver(scheduleWindowResize);
+observer.observe(drawer);
+observer.observe(projects);
 function scheduleWindowResize() {
   resizeRevision++;
   if (resizeFrame) {
@@ -772,6 +759,12 @@ async function resizeWindowToContent() {
   const contentSize = measureVisibleContent();
   let width = Math.ceil(measureContentRightEdge() + WINDOW_GUTTER_X);
   let height = Math.ceil(contentSize.height + paddingY + WINDOW_GUTTER_Y);
+
+  if (!projects.hidden) {
+    const box = projects.getBoundingClientRect();
+    width = Math.ceil(box.left + projects.offsetWidth + 10);
+    height = Math.ceil(box.top + projects.offsetHeight + 10);
+  }
 
   if (!menu.hidden) {
     // Measure the final layout, independent of the entrance transform.
@@ -855,6 +848,12 @@ function measureVisibleContent() {
 function shouldStartDrag(event) {
   if (event.button !== 0 || !menu.hidden) {
     return false;
+  }
+
+  if (projects.contains(event.target)) {
+    // Leave the native scrollbar and status buttons available for interaction.
+    return !event.target.closest(".project-indicator") &&
+      !event.target.matches(".drawer-content");
   }
 
   if (
